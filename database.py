@@ -30,7 +30,14 @@ def session_factory():
                     url = 'postgresql+psycopg://' + url[len('postgresql://'):]
                 if (os.getenv('VERCEL') or os.getenv('APP_ENV') == 'production') and url.startswith('sqlite'):
                     raise RuntimeError('SQLite tidak boleh digunakan di Vercel. Pakai Neon DATABASE_URL.')
-                _engine = create_engine(url, poolclass=NullPool, pool_pre_ping=True, connect_args={'connect_timeout': 8} if 'postgresql' in url else {})
+                # Small per-instance pool: reuse warm Neon connections without
+                # unbounded connection growth across Vercel instances.
+                if url.startswith('postgresql'):
+                    _engine = create_engine(url, pool_size=2, max_overflow=1,
+                        pool_timeout=10, pool_recycle=240, pool_pre_ping=True,
+                        pool_use_lifo=True, connect_args={'connect_timeout': 8, 'prepare_threshold': None})
+                else:
+                    _engine = create_engine(url, poolclass=NullPool, pool_pre_ping=True)
                 _sessionmaker = sessionmaker(bind=_engine, expire_on_commit=False)
     if not _ready:
         with _guard:
