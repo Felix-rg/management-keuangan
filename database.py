@@ -1,6 +1,6 @@
 import os
 import threading
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 from sqlalchemy.orm import sessionmaker
 from models import Base, Account, Category
@@ -35,7 +35,13 @@ def session_factory():
     if not _ready:
         with _guard:
             if not _ready:
-                Base.metadata.create_all(bind=_engine)
+                # Serialize additive schema initialization across PostgreSQL workers.
+                from portfolio_models import AssetQuoteHistory
+                with _engine.begin() as conn:
+                    if conn.dialect.name == 'postgresql':
+                        conn.execute(text('SELECT pg_advisory_xact_lock(70431003)'))
+                    Base.metadata.create_all(bind=conn)
+                    conn.execute(text('INSERT INTO portfolio_quote_history (asset_id, observed_at, unit_price_idr, source) SELECT asset_id, observed_at, unit_price_idr, source FROM portfolio_quotes WHERE NOT EXISTS (SELECT 1 FROM portfolio_quote_history h WHERE h.asset_id = portfolio_quotes.asset_id AND h.observed_at = portfolio_quotes.observed_at)'))
                 with _sessionmaker.begin() as db:
                     if db.query(Account.id).first() is None:
                         db.add(Account(name='Tunai', kind='cash', opening_balance=0))

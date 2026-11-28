@@ -81,14 +81,6 @@ def test_core_workflow():
     assert client.get('/api/bootstrap').status_code==401
 
 
-def test_login_attempts_persisted():
-    for n in range(8):
-        r=client.post('/api/auth/login',json={'username':'owner','password':'wrong'})
-        assert r.status_code==401,(n,r.text)
-    r=client.post('/api/auth/login',json={'username':'owner','password':'wrong'})
-    assert r.status_code==429,r.text
-
-
 def test_health_and_database_status():
     res=client.get('/health')
     assert res.status_code==200
@@ -105,7 +97,7 @@ def test_vercel_runtime_when_public_not_in_function_bundle():
     from pathlib import Path
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(__file__).resolve().parents[1]
-        for filename in ('app.py', 'database.py', 'models.py'):
+        for filename in ('app.py', 'database.py', 'models.py', 'portfolio_api.py', 'portfolio_models.py', 'portfolio_math.py'):
             shutil.copy(source / filename, Path(tmp) / filename)
         code = """from app import app
 from fastapi.testclient import TestClient
@@ -120,3 +112,65 @@ assert r.status_code == 307 and r.headers['location'] == '/index.html'
         r=subprocess.run([sys.executable, '-c', code], cwd=tmp, env=env,
                          capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
+
+
+def test_portfolio_integration():
+    csrf=login()
+    h={'X-CSRF-Token':csrf}
+    before=bootstrap()['summary']
+    account=bootstrap()['accounts'][0]['id']
+    r=client.post('/api/portfolio/assets',headers=h,json={'name':'Test gold','symbol':'TESTGOLD','kind':'gold'})
+    assert r.status_code==200,r.text
+    asset=r.json()['id']
+    data={'asset_id':asset,'account_id':account,'quantity':'2','gross_idr':10000,'trade_date':'2026-10-12','request_key':'test-holding-1','affects_cash':True}
+    for _ in range(2):
+        r=client.post('/api/portfolio/holdings',headers=h,json=data)
+        assert r.status_code==200,r.text
+    assert bootstrap()['summary']['balance']==before['balance']-10000
+    assert bootstrap()['summary']['expense']==before['expense']
+    r=client.put(f'/api/portfolio/assets/{asset}/quote',headers=h,json={'unit_price_idr':'6000'})
+    assert r.status_code==200,r.text
+    p=client.get('/api/portfolio').json()
+    a=next(x for x in p['assets'] if x['id']==asset)
+    assert a['market_value_idr']==12000
+    assert a['unrealized_idr']==2000
+    assert client.get('/api/backup').json()['tables']['portfolio_cash_links']
+
+
+def test_login_attempts_persisted():
+    # Use a dedicated client fingerprint so rate-limit state cannot leak into other tests.
+    headers={'x-real-ip':'192.0.2.42'}
+    for n in range(8):
+        r=client.post('/api/auth/login',headers=headers,json={'username':'owner','password':'wrong'})
+        assert r.status_code==401,(n,r.text)
+    r=client.post('/api/auth/login',headers=headers,json={'username':'owner','password':'wrong'})
+    assert r.status_code==429,r.text
+
+
+
+
+def test_asset_management_and_price_history():
+    csrf=login()
+    h={'X-CSRF-Token':csrf}
+    r=client.post('/api/portfolio/assets',headers=h,json={'name':'History test','symbol':'HISTORYTEST','kind':'other'})
+    assert r.status_code==200,r.text
+    asset=r.json()['id']
+    path=f'/api/portfolio/assets/{asset}'
+    assert client.put(path,json={'name':'New name'}).status_code==403
+    assert client.put(path,headers=h,json={'name':'New name'}).status_code==200
+    for price in ('1000','1200'):
+        r=client.put(path+'/quote',headers=h,json={'unit_price_idr':price})
+        assert r.status_code==200,r.text
+    result=client.get(path+'/history')
+    assert result.status_code==200,result.text
+    from decimal import Decimal
+    assert [Decimal(x['unit_price_idr']) for x in result.json()['history']]==[Decimal(1000),Decimal(1200)]
+    assert client.delete(path,headers=h).status_code==200
+    assert client.get(path+'/history').status_code==404
+    account=bootstrap()['accounts'][0]['id']
+    r=client.post('/api/portfolio/assets',headers=h,json={'name':'Protected test','symbol':'PROTECTEDTEST','kind':'other'})
+    assert r.status_code==200,r.text
+    held=r.json()['id']
+    r=client.post('/api/portfolio/holdings',headers=h,json={'asset_id':held,'account_id':account,'quantity':'1','gross_idr':1000,'trade_date':'2026-10-12','request_key':'protected-test-holding','affects_cash':False})
+    assert r.status_code==200,r.text
+    assert client.delete('/api/portfolio/assets/'+str(held),headers=h).status_code==409

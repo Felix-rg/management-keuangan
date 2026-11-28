@@ -6,3 +6,22 @@
 
 .mobile-drawer{display:none}
 @media(max-width:680px){.mobile-drawer{display:block;position:fixed;inset:0 0 68px;background:#06162b73;z-index:7}.drawer-card{position:absolute;bottom:0;left:0;right:0;background:#fff;border-radius:19px 19px 0 0;padding:22px 18px 28px;box-shadow:0 -12px 50px #0002}.drawer-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:17px}.drawer-head b{font-size:17px}.drawer-head button{border:0;background:#f0f4f9;border-radius:8px;padding:8px}.drawer-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.drawer-grid button{background:#f5f7fa;border:1px solid #e9edf3;border-radius:10px;padding:13px 10px;text-align:left;color:#283b55;font-weight:700}}
+
+#portfolio-panel{display:grid;gap:18px;min-width:0}
+.portfolio-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.portfolio-metric{background:#f3f6fa;border:1px solid #e2e8f0;border-radius:14px;padding:16px;min-width:0}
+.portfolio-metric:first-child{background:#133c5a;color:white}
+.portfolio-metric small{display:block;font-size:12px;opacity:.8;margin-bottom:8px}
+.portfolio-metric strong{display:block;font-size:clamp(16px,2vw,24px);overflow-wrap:anywhere}
+.portfolio-actions{display:flex;flex-wrap:wrap;gap:8px}
+#portfolio-panel h2{font-size:17px;margin:10px 0 0}
+#portfolio-panel p{line-height:1.55;margin:4px 0;font-size:13px}
+#portfolio-panel form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:16px;border:1px solid #e2e8f0;border-radius:14px}
+#portfolio-panel form label{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:700;min-width:0}
+#portfolio-panel form input:not([type=checkbox]),#portfolio-panel form select{width:100%;min-height:44px;border:1px solid #dfe6ef;border-radius:9px;padding:10px;background:white;color:#253851;font-size:16px}
+#portfolio-panel form button{grid-column:1/-1;min-height:44px}
+#portfolio-panel .summary-strip{align-items:flex-start;overflow-wrap:anywhere}
+#portfolio-panel .summary-strip>div{min-width:0}
+@media(max-width:680px){.portfolio-metrics{grid-template-columns:1fr 1fr}.portfolio-metric:first-child{grid-column:1/-1}#portfolio-panel form{grid-template-columns:1fr}.portfolio-actions .btn{flex:1;min-height:44px}}
+
+#portfolio-panel .summary-strip{flex-wrap:wrap;gap:12px}.price-history{flex:1 0 100%;min-width:0;padding:12px;border:1px solid #e2e8f0;border-radius:12px;color:#24856e}.price-history svg{display:block;width:100%;max-height:220px}.price-history p{color:#45556a}#portfolio-panel .summary-strip .portfolio-actions{flex:1 0 100%}#portfolio-panel .summary-strip .btn{min-height:44px}@media(max-width:680px){#portfolio-panel .summary-strip{display:flex;flex-direction:column}#portfolio-panel .summary-strip>div,.price-history{width:100%}.price-history{box-sizing:border-box}}
