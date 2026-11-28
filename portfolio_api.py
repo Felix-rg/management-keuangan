@@ -24,6 +24,41 @@ def save_quote(db, quote):
     return True
 
 def register(app, current_user, session_factory):
+    @app.get('/api/portfolio/assets/{asset_id}/market-history')
+    def market_history(asset_id: int, request: Request, period: str = '30d'):
+        current_user(request)
+        from fastapi import HTTPException
+        from datetime import datetime, timezone, timedelta
+        from urllib.request import urlopen, Request as URLRequest
+        from urllib.parse import urlencode
+        import json
+        if period not in ('7d','30d'):
+            raise HTTPException(400, 'Periode tidak tersedia')
+        with session_factory()() as db:
+            asset = db.get(Asset, asset_id)
+            if asset is None or asset.kind != 'gold' or asset.symbol != 'XAU':
+                raise HTTPException(404, 'Riwayat pasar hanya untuk XAU')
+        now = datetime.now(timezone.utc)
+        first = now.date() - timedelta(days=6 if period == '7d' else 29)
+        params = urlencode({'symbol':'XAU-USD-SPOT','interval':'1d','from':first.isoformat(),'to':now.date().isoformat(),'limit':40})
+        try:
+            with urlopen(URLRequest('https://api.goldprice.dev/v1/bars?'+params,headers={'Accept':'application/json','User-Agent':'KeuanganMandiri/3'}),timeout=8) as response:
+                payload=json.loads(response.read(262144))
+            if payload['symbol'] != 'XAU-USD-SPOT' or payload['interval'] != '1d':
+                raise ValueError('Unexpected series')
+            points={}
+            for bar in payload['bars']:
+                stamp=datetime.fromisoformat(bar['bar_start'].replace('Z','+00:00'))
+                value=Decimal(str(bar['close']))
+                if stamp.tzinfo is None or not first <= stamp.date() <= now.date() or not value.is_finite() or value <= 0 or value > 100000:
+                    continue
+                points[stamp.isoformat()]=str(value)
+            if not points:
+                raise ValueError('Empty history')
+            return {'currency':'USD','unit':'troy ounce','source':'goldprice.dev','history':[{'observed_at':t,'price':v} for t,v in sorted(points.items())]}
+        except Exception:
+            raise HTTPException(503,'Riwayat pasar eksternal tidak tersedia. Coba lagi nanti.') from None
+
     @app.get('/api/portfolio/assets/{asset_id}/history')
     def quote_history(asset_id: int, request: Request, period: str | None = None):
         current_user(request)
