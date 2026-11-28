@@ -279,3 +279,44 @@ def register(app, current_user, session_factory):
                 db.merge(AssetQuote(asset_id=i,unit_price_idr=price,source=source,observed_at=observed))
                 count+=1
         return {'updated':count}
+
+
+    @app.put('/api/portfolio/assets/{asset_id}')
+    async def edit_asset(asset_id: int, request: Request):
+        current_user(request, write=True)
+        from fastapi import HTTPException
+        from sqlalchemy.exc import IntegrityError
+        data = await request.json()
+        name = data.get('name') if isinstance(data, dict) else None
+        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 120:
+            raise HTTPException(400, 'Nama aset tidak valid')
+        try:
+            with session_factory().begin() as db:
+                asset = db.get(Asset, asset_id)
+                if asset is None:
+                    raise HTTPException(404, 'Aset tidak ditemukan')
+                asset.name = name.strip()
+        except IntegrityError:
+            raise HTTPException(409, 'Data aset konflik')
+        return {'ok': True}
+
+    @app.delete('/api/portfolio/assets/{asset_id}')
+    def delete_asset(asset_id: int, request: Request):
+        current_user(request, write=True)
+        from fastapi import HTTPException
+        from sqlalchemy.exc import IntegrityError
+        try:
+            with session_factory().begin() as db:
+                asset = db.scalar(select(Asset).where(Asset.id == asset_id).with_for_update())
+                if asset is None:
+                    raise HTTPException(404, 'Aset tidak ditemukan')
+                if db.scalar(select(AssetTrade.id).where(AssetTrade.asset_id == asset_id).limit(1)) is not None:
+                    raise HTTPException(409, 'Aset memiliki riwayat transaksi dan tidak boleh dihapus')
+                quote = db.get(AssetQuote, asset_id)
+                if quote is not None:
+                    db.delete(quote)
+                    db.flush()
+                db.delete(asset)
+        except IntegrityError:
+            raise HTTPException(409, 'Aset masih digunakan')
+        return {'ok': True}
