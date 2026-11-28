@@ -1,3 +1,4 @@
+from decimal import Decimal
 from fastapi import Request
 from sqlalchemy import select
 from portfolio_models import Asset, AssetTrade, AssetQuote
@@ -21,7 +22,7 @@ def register(app, current_user, session_factory):
                 items.append(dict(result, id=asset.id, name=asset.name, symbol=asset.symbol,
                     kind=asset.kind, quote_source=quote.source if quote else None,
                     quote_at=quote.observed_at.isoformat() if quote else None))
-            return {'assets':items, 'valuation_complete':all(x['market_value_idr'] is not None or x['quantity']=='0' for x in items)}
+            return {'assets':items, 'total_cost_idr':sum(x['cost_idr'] for x in items), 'known_market_value_idr':sum(x['market_value_idr'] or 0 for x in items), 'valuation_complete':all(x['market_value_idr'] is not None or Decimal(x['quantity']) == 0 for x in items)}
 
     @app.post('/api/portfolio/assets')
     async def add_asset(request: Request):
