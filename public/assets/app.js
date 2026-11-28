@@ -8,7 +8,7 @@ const initialMonth = () => jakarta().slice(0,7);
 const dateLabel = s => s ? new Date(s + 'T12:00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'}) : '—';
 const pct = (a,b) => b > 0 ? Math.max(0, Math.round(a / b * 100)) : 0;
 const st = { user:'owner', csrf:'', data:null, section:'dashboard', month:initialMonth(), modal:null, filter:'' };
-const navNames = {dashboard:'Ringkasan',transactions:'Transaksi',accounts:'Akun & Saldo',categories:'Kategori',budgets:'Anggaran',goals:'Target Keuangan',debts:'Hutang & Piutang',recurring:'Berulang',reports:'Laporan',settings:'Pengaturan'};
+const navNames = {dashboard:'Ringkasan',transactions:'Transaksi',accounts:'Akun & Saldo',categories:'Kategori',budgets:'Anggaran',goals:'Target Keuangan',debts:'Hutang & Piutang',recurring:'Berulang',reports:'Laporan',portfolio:'Portofolio',settings:'Pengaturan'};
 let toastTimer;
 
 async function api(path, options={}) {
@@ -54,8 +54,9 @@ const safeProgress = (a,b) => `<div class="progress-track"><div class="progress-
 function render(){
   for(const b of document.querySelectorAll('[data-section]'))b.classList.toggle('active',b.dataset.section===st.section);
   $('#breadcrumb-label').textContent=navNames[st.section];
-  const pages={dashboard:dashboard,transactions:transactions,accounts:accounts,categories:categories,budgets:budgets,goals:goals,debts:debts,recurring:recurring,reports:reports,settings:settings};
+  const pages={dashboard:dashboard,transactions:transactions,accounts:accounts,categories:categories,budgets:budgets,goals:goals,debts:debts,recurring:recurring,reports:reports,portfolio:portfolioPage,settings:settings};
   $('#content').innerHTML=pages[st.section]();
+  if(st.section==='portfolio') loadPortfolio();
 }
 function chart(){
   const trends=d().trend;
@@ -268,3 +269,31 @@ window.addEventListener('DOMContentLoaded',async()=>{
   try { const user=await api('/auth/me');st.csrf=user.csrf;st.user=user.username;await enter(); }
   catch(e){showAuth();}
 });
+
+function portfolioPage(){
+ return titleBlock('Portofolio','Pantau kepemilikan aset yang dicatat manual.','INVESTASI')+'<section class="panel" id="portfolio-panel">Memuat portofolio...</section>';
+}
+async function loadPortfolio(){
+ const panel=document.querySelector('#portfolio-panel');
+ if(!panel)return;
+ try{
+  const p=await api('/portfolio');
+  if(!panel.isConnected)return;
+  panel.innerHTML='<h2>Ringkasan aset</h2><p>Total modal: '+fmt(p.total_cost_idr)+'</p><p>Nilai pasar diketahui: '+fmt(p.known_market_value_idr)+'</p>'+(!p.valuation_complete?'<p class="muted">Sebagian harga belum tersedia.</p>':'')+
+  p.assets.map(a=>'<div class="summary-strip"><div><b>'+esc(a.name)+'</b><p>'+esc(a.quantity)+' unit · Modal '+fmt(a.cost_idr)+'</p><p>Harga: '+esc(a.quote_source||'Belum tersedia')+' '+esc(a.quote_at||'')+'</p></div><div>'+ (a.market_value_idr===null?'Belum dinilai':fmt(a.market_value_idr))+'<p>P/L: '+(a.unrealized_idr===null?'—':fmt(a.unrealized_idr))+'</p></div></div>').join('')+
+  '<h2>Daftarkan aset</h2><form id="asset-form"><label>Nama<input name="name" required maxlength="120"></label><label>Simbol<input name="symbol" required maxlength="60"></label><label>Jenis<select name="kind"><option value="gold">Emas</option><option value="stock">Saham</option><option value="crypto">Crypto</option><option value="fund">Reksa dana</option><option value="other">Lainnya</option></select></label><button class="btn primary">Simpan aset</button></form>'+
+  '<h2>Catat kepemilikan</h2><form id="holding-form"><label>Aset<select name="asset_id" required>'+p.assets.map(a=>'<option value="'+Number(a.id)+'">'+esc(a.name)+'</option>').join('')+'</select></label><label>Rekening referensi<select name="account_id" required>'+d().accounts.map(a=>'<option value="'+Number(a.id)+'">'+esc(a.name)+'</option>').join('')+'</select></label><label>Jumlah unit<input name="quantity" type="number" min="0.000000000001" step="any" required></label><label>Modal rupiah<input name="gross_idr" type="number" min="1" step="1" required></label><label>Tanggal<input name="trade_date" type="date" value="'+jakarta()+'" required></label><p class="muted">Pencatatan ini tidak mengubah saldo rekening.</p><button class="btn primary">Simpan kepemilikan</button></form>'+
+  '<h2>Harga manual</h2><form id="quote-form"><label>Aset<select name="asset_id" required>'+p.assets.map(a=>'<option value="'+Number(a.id)+'">'+esc(a.name)+'</option>').join('')+'</select></label><label>Harga per unit (IDR)<input name="unit_price_idr" type="number" min="0.00000001" step="any" required></label><button class="btn primary">Simpan harga</button></form>';
+  for(const [id,path] of [['asset-form','/portfolio/assets'],['holding-form','/portfolio/holdings'],['quote-form','/portfolio/assets']]){
+   const form=panel.querySelector('#'+id);
+   const requestKey=crypto.randomUUID();
+   form.addEventListener('submit',async e=>{
+    e.preventDefault();const data=Object.fromEntries(new FormData(form));const btn=form.querySelector('button');btn.disabled=true;
+    try{if(id==='holding-form')data.request_key=requestKey;
+     await api(id==='quote-form'?path+'/'+encodeURIComponent(data.asset_id)+'/quote':path,{method:id==='quote-form'?'PUT':'POST',body:JSON.stringify(data)});
+     toast('Data tersimpan');if(panel.isConnected)await loadPortfolio();
+    }catch(err){toast(err.message)}finally{btn.disabled=false;}
+   });
+  }
+ }catch(e){if(panel.isConnected)panel.textContent=e.message;}
+}
