@@ -364,6 +364,30 @@ def bootstrap(request:Request, month:str|None=None):
                 'trend':months,'server_date':today().isoformat()}
 
 
+@app.get('/api/planner/history')
+def planner_history(request: Request):
+    current_user(request)
+    from sqlalchemy import extract
+    now=today()
+    stop=now.replace(day=1)
+    first=add_months(stop,-6)
+    with session_factory()() as db:
+        y=extract('year',Transaction.tx_date)
+        m=extract('month',Transaction.tx_date)
+        rows=db.query(y,m,Transaction.kind,func.sum(Transaction.amount),func.count(Transaction.id)).filter(
+            Transaction.tx_date>=first,Transaction.tx_date<stop,
+            Transaction.kind.in_(['income','expense'])).group_by(y,m,Transaction.kind).all()
+        grouped={}
+        for year,month,kind,total,count in rows:
+            key=f'{int(year):04d}-{int(month):02d}'
+            item=grouped.setdefault(key,{'income':0,'expense':0,'income_count':0,'expense_count':0})
+            item[kind]=int(total);item[kind+'_count']=int(count)
+        months=[]
+        for i in range(6):
+            day=add_months(first,i);key=day.strftime('%Y-%m')
+            months.append(dict(grouped.get(key,{'income':0,'expense':0,'income_count':0,'expense_count':0}),month=key))
+        return {'months':months,'as_of':now.isoformat(),'basis':'completed_calendar_months'}
+
 @app.post('/api/command')
 async def command(request:Request):
     current_user(request,write=True)
