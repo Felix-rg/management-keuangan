@@ -57,3 +57,17 @@
 .portfolio-tab-panel>h2:first-child{margin-top:0}
 #portfolio-panel .portfolio-tab-panel .price-history details summary{cursor:pointer;font-size:13px;font-weight:600}
 @media(max-width:680px){#portfolio-panel{padding:12px}.portfolio-tabs{gap:3px;margin-bottom:12px}.portfolio-tabs .btn{font-size:11px;padding:7px 3px}.portfolio-tab-panel .summary-strip{margin-bottom:10px}.portfolio-tab-panel .portfolio-actions{gap:6px}.portfolio-tab-panel .muted{font-size:12px}}
+
+/* Lightweight dashboard portfolio overview */
+.dashboard-portfolio{margin-bottom:18px;min-width:0}
+.dashboard-portfolio-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.dashboard-portfolio-metrics>div{display:flex;flex-direction:column;gap:5px;min-width:0;padding:12px;border:1px solid #e2e8f0;border-radius:12px}
+.dashboard-portfolio-metrics small,.dashboard-portfolio-row small{display:block;font-size:12px;opacity:.8}
+.dashboard-portfolio-metrics strong{font-size:clamp(14px,2.2vw,21px);overflow-wrap:anywhere}
+.dashboard-portfolio-metrics .dashboard-portfolio-net{grid-column:1/-1;background:#173359;color:#fff;border:none}
+.dashboard-portfolio-metrics .dashboard-portfolio-net strong{font-size:clamp(22px,4vw,32px)}
+.dashboard-portfolio-pnl{grid-column:1/-1}
+.dashboard-portfolio-row{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid #e2e8f0}
+.dashboard-portfolio-row>div{min-width:0;overflow-wrap:anywhere}
+.dashboard-portfolio-row>div:last-child{text-align:right}
+@media(max-width:680px){.dashboard-portfolio-metrics{gap:8px}.dashboard-portfolio-metrics>div{padding:10px}.dashboard-portfolio-row{font-size:13px}}
