@@ -527,3 +527,7 @@ def backup(request:Request):
         response=JSONResponse(content)
         response.headers['Content-Disposition']='attachment; filename="keuangan-mandiri-backup.json"'
         return response
+
+
+from portfolio_api import register as register_portfolio
+register_portfolio(app, current_user, session_factory)
