@@ -154,7 +154,9 @@ def verify_password(given):
 
 def row(m):
     from sqlalchemy import inspect
+    from decimal import Decimal
     def val(v):
+        if isinstance(v, Decimal): return str(v)
         if isinstance(v,(date,datetime)):
             return v.isoformat()
         return v
@@ -520,7 +522,7 @@ def process_recurring(request:Request):
 def backup(request:Request):
     current_user(request)
     Session=session_factory()
-    tables=[Account,Category,Transaction,Budget,Goal,GoalDeposit,Debt,DebtPayment,Recurring]
+    tables=[Account,Category,Transaction,Budget,Goal,GoalDeposit,Debt,DebtPayment,Recurring,Asset,AssetTrade,AssetQuote]
     with Session() as db:
         content={'format':'keuangan-mandiri-neon-v1','generated_at':datetime.now(timezone.utc).isoformat(),
                  'tables':{m.__tablename__:[row(x) for x in db.query(m).all()] for m in tables}}
@@ -529,5 +531,6 @@ def backup(request:Request):
         return response
 
 
+from portfolio_models import Asset, AssetTrade, AssetQuote
 from portfolio_api import register as register_portfolio
 register_portfolio(app, current_user, session_factory)
