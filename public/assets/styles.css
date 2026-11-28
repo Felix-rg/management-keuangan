@@ -71,3 +71,10 @@
 .dashboard-portfolio-row>div{min-width:0;overflow-wrap:anywhere}
 .dashboard-portfolio-row>div:last-child{text-align:right}
 @media(max-width:680px){.dashboard-portfolio-metrics{gap:8px}.dashboard-portfolio-metrics>div{padding:10px}.dashboard-portfolio-row{font-size:13px}}
+
+/* Shared valuation summary for dashboard and portfolio */
+.valuation-basis-label{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600;margin:10px 0;min-width:0}
+.valuation-basis-label select{width:100%;min-width:0;min-height:44px;border:1px solid #e2e8f0;border-radius:9px;padding:8px;font-size:14px;box-sizing:border-box}
+.dashboard-portfolio-net small:last-child{opacity:1;font-weight:500;overflow-wrap:anywhere}
+#portfolio-valuation-summary{min-width:0;max-width:100%;margin-bottom:12px}
+@media(max-width:680px){.valuation-basis-label select{font-size:16px}.dashboard-portfolio-metrics>div{min-width:0}.dashboard-portfolio-metrics small{overflow-wrap:anywhere}}
