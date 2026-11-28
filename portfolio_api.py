@@ -55,7 +55,31 @@ def register(app, current_user, session_factory):
                 points[stamp.isoformat()]=str(value)
             if not points:
                 raise ValueError('Empty history')
-            return {'currency':'USD','unit':'troy ounce','source':'goldprice.dev','history':[{'observed_at':t,'price':v} for t,v in sorted(points.items())]}
+            fx_start=first-timedelta(days=7)
+            fx_url=f'https://api.frankfurter.dev/v1/{fx_start.isoformat()}..{now.date().isoformat()}?base=USD&symbols=IDR'
+            with urlopen(URLRequest(fx_url,headers={'Accept':'application/json','User-Agent':'KeuanganMandiri/3'}),timeout=8) as response:
+                fx=json.loads(response.read(262144),parse_float=Decimal)
+            if fx.get('base')!='USD':
+                raise ValueError('Unexpected FX base')
+            rates={}
+            for day, item in fx['rates'].items():
+                rate=Decimal(str(item['IDR']))
+                if rate.is_finite() and 1000 < rate < 100000:
+                    rates[day]=rate
+            history=[]
+            for stamp,value in sorted(points.items()):
+                day=stamp[:10]
+                eligible=[d for d in rates if d<=day]
+                if not eligible:
+                    continue
+                rate_day=max(eligible)
+                if (datetime.fromisoformat(day)-datetime.fromisoformat(rate_day)).days>7:
+                    continue
+                price=(Decimal(value)*rates[rate_day]/Decimal('31.1034768')).quantize(Decimal('1'))
+                history.append({'observed_at':stamp,'unit_price_idr':str(price),'fx_date':rate_day,'source':'goldprice.dev + Frankfurter'})
+            if not history:
+                raise ValueError('Missing historical FX')
+            return {'currency':'IDR','unit':'gram','source':'goldprice.dev + Frankfurter','estimated':True,'history':history}
         except Exception:
             raise HTTPException(503,'Riwayat pasar eksternal tidak tersedia. Coba lagi nanti.') from None
 
