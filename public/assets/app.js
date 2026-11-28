@@ -70,7 +70,7 @@ function render(){
   const pages={dashboard:dashboard,transactions:transactions,accounts:accounts,categories:categories,budgets:budgets,goals:goals,debts:debts,recurring:recurring,reports:reports,portfolio:portfolioPage,planner:plannerPage,wealth:wealthPage,settings:settings};
   $('#content').innerHTML=pages[st.section]();
   if(st.section==='portfolio') loadPortfolio();
-  if(st.section==='dashboard') void loadDashboardPortfolio();
+  if(st.section==='dashboard'){void loadDashboardPortfolio();void loadDashboardWealth();}
   if(st.section==='planner') void loadPlanner();
   if(st.section==='wealth') void loadWealth();
 }
@@ -130,11 +130,36 @@ async function loadDashboardPortfolio(){
   paint();
  }catch(e){if(panel.isConnected){panel.innerHTML=panelTitle('Ringkasan portofolio','<button data-section="portfolio" class="link-button">Lihat detail →</button>')+'<p class="muted">'+esc(e.message)+'</p>';}}
 }
+async function loadDashboardWealth(){
+ const panel=$('#dashboard-wealth'),token=st.csrf;if(!panel)return;
+ const active=()=>panel.isConnected&&st.section==='dashboard'&&st.csrf===token;
+ const header=()=>panelTitle('Wealth OS','<button class="link-button" data-section="wealth">Lihat detail →</button>');
+ try{
+  const w=await api('/wealth');if(!active())return;
+  const c=w.current,m=w.mission, incomplete=Number(c.missing_quotes)>0,stale=Number(c.stale_quotes)>0;
+  const target=Number(m?.target_idr||0),monthly=Number(m?.monthly_savings_idr||0),net=Number(c.net_worth_idr);
+  const progress=target>0&&!incomplete&&!stale?Math.min(100,Math.max(0,net/target*100)):null;
+  const eta=target>0&&!incomplete&&!stale?wealthProjection(target,net,monthly):null;
+  const recent=(w.months||[]).slice(-3),covered=recent.length===3&&recent.every(x=>x.income_count>0&&x.expense_count>0);
+  const surplus=covered?Math.round(recent.reduce((n,x)=>n+Number(x.income),0)/3)-Math.max(...recent.map(x=>Number(x.expense))):null;
+  const snapshots=w.snapshots||[],last=snapshots.at(-1),first=snapshots[0];
+  const growth=snapshots.length>1?last.net_worth_idr-first.net_worth_idr:null;
+  panel.innerHTML=header()+'<div class="wealth-hero"><p class="kicker">KEKAYAAN BERSIH TERCATAT</p><h2>'+fmt(net)+'</h2><p>Per '+esc(w.as_of)+' · '+(incomplete?'Valuasi belum lengkap':stale?'Harga aset perlu diperbarui':'Harga pasar tersimpan')+'</p>'+
+   (target>0?'<p>Target '+fmt(target)+'</p>'+(progress===null?'<p>Progres menunggu valuasi lengkap dan terbaru.</p>':'<div class="progress-track"><div class="progress-fill" style="width:'+progress+'%"></div></div><p>'+progress.toFixed(2)+'% tercapai</p>'):'<p>Belum ada target kekayaan. Atur di Wealth OS.</p>')+'</div>'+
+   '<div class="wealth-metrics">'+[['Target tabungan / bulan',m?monthly:null],['Estimasi surplus / bulan',surplus],['Perubahan sejak snapshot pertama',growth]].map(([label,v])=>'<div class="wealth-metric"><small>'+esc(label)+'</small><strong>'+(v===null?'Belum ada data':fmt(v))+'</strong></div>').join('')+'<div class="wealth-metric"><small>Estimasi mencapai target</small><strong>'+(eta===null?'Belum dapat dihitung':eta===0?'Tercapai':Math.floor(eta/12)+' th '+eta%12+' bln')+'</strong></div></div>'+
+   '<p class="muted">Ringkasan per hari ini, tidak mengikuti filter bulan. Surplus menggunakan tiga bulan kalender selesai; proyeksi tidak mengasumsikan keuntungan aset.</p>'+
+   (c.unlinked_assets?'<p class="muted">Periksa transaksi aset yang belum terhubung ke saldo rekening agar tidak dihitung ganda.</p>':'')+
+   (surplus!==null&&surplus<0?'<p class="info-box">Potensi defisit berdasarkan riwayat. Prioritaskan kebutuhan dan kewajiban.</p>':'')+
+   '<div class="wealth-actions"><button class="btn primary" data-section="wealth">'+(m?'Kelola target':'Buat target kekayaan')+'</button><button class="btn ghost" data-section="planner">Smart Planner</button></div>';
+ }catch(e){if(active())panel.innerHTML=header()+'<p class="muted">'+esc(e.message)+'</p>';}
+}
+
 function dashboard(){
   const x=d(),s=x.summary,net=s.income-s.expense;
   const top=titleBlock('Uangmu, lebih terarah.',`Ringkasan kondisi keuangan ${monthLong(st.month)}.`, 'DASHBOARD / OVERVIEW',addBtn('transaction','Catat transaksi'));
   const accountsOpen=x.accounts.filter(a=>!a.archived);
   return top+`<div class="metrics">${metric('Saldo likuid',s.balance,`${accountsOpen.length} akun tersambung`,'▣','dark')}${metric('Pemasukan',s.income,'Total masuk bulan ini','↗')}${metric('Pengeluaran',s.expense,'Total keluar bulan ini','↘')}${metric('Arus Kas Bersih',net,net>=0?'Pemasukan melebihi pengeluaran':'Pengeluaran melebihi pemasukan','⇌')}</div>
+  <section class="panel" id="dashboard-wealth"><h2>Wealth OS</h2><p class="muted">Memuat ringkasan kekayaan...</p></section>
   <section class="panel dashboard-portfolio" id="dashboard-portfolio"><h2>Ringkasan portofolio</h2><p class="muted">Memuat ringkasan aset...</p></section>
   <div class="grid-2"><section class="panel">${panelTitle('Arus kas 6 bulan','<span class="subtle">Pemasukan vs pengeluaran</span>')}${chart()}</section><section class="panel">${panelTitle('Pengeluaran terbesar')}${breakdown()}</section></div>
   <div class="grid-2"><section class="panel">${panelTitle('Transaksi terbaru',`<button data-section="transactions" class="link-button">Lihat semua →</button>`)}${tableTransactions(x.transactions.slice(0,6),false)}</section><section class="panel">${panelTitle('Akun & saldo',`<button data-section="accounts" class="link-button">Kelola →</button>`)}${accountsOpen.length?accountsOpen.map(a=>`<div class="summary-strip"><span>${esc(a.name)}<small class="muted"> · ${esc(kindTitle(a.kind))}</small></span><b>${fmt(a.balance)}</b></div>`).join(''):empty('Belum ada akun')}</section></div>`;
