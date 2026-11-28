@@ -147,3 +147,38 @@ def register(app, current_user, session_factory):
                 db.merge(AssetQuote(asset_id=i,unit_price_idr=price,source='CoinGecko',observed_at=observed))
                 count+=1
         return {'updated':count}
+
+
+    @app.post('/api/portfolio/quotes/gold/refresh')
+    def refresh_gold(request: Request):
+        current_user(request, write=True)
+        import re
+        from html import unescape
+        from urllib.request import urlopen, Request as URLRequest
+        from datetime import datetime, timedelta, timezone
+        from models import utcnow
+        from fastapi import HTTPException
+        with session_factory()() as db:
+            ids=[a.id for a in db.scalars(select(Asset)).all() if a.kind=='gold' and a.symbol=='ANTAM']
+        if not ids: return {'updated':0}
+        try:
+            with urlopen(URLRequest('https://www.logammulia.com/id/sell/gold?npwp=off',headers={'User-Agent':'KeuanganMandiri/3'}),timeout=6) as response:
+                raw=response.read(1000000).decode('utf-8')
+            plain=unescape(re.sub(r'<[^>]*>', ' ', raw))
+            pattern=r'Harga\s+Buyback\s*:\s*Rp\s*([0-9.,]+)'
+            datepattern=r'Perubahan\s+Terakhir\s*:\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4}\s+\d{2}:\d{2}:\d{2})'
+            m=re.search(pattern,plain,re.I)
+            t=re.search(datepattern,plain,re.I)
+            price=Decimal(re.sub(r'[.,]','',m.group(1)))
+            observed=datetime.strptime(t.group(1),'%d %b %Y %H:%M:%S').replace(tzinfo=timezone(timedelta(hours=7))).astimezone(timezone.utc).replace(tzinfo=None)
+            if not 100000 <= price <= 100000000 or observed>utcnow()+timedelta(minutes=5): raise ValueError()
+        except Exception:
+            raise HTTPException(503,'Harga Antam tidak dapat diverifikasi. Harga lama tetap disimpan.')
+        count=0
+        with session_factory().begin() as db:
+            for i in ids:
+                old=db.get(AssetQuote,i)
+                if old and old.observed_at>=observed: continue
+                db.merge(AssetQuote(asset_id=i,unit_price_idr=price,source='Antam LM buyback / gram',observed_at=observed))
+                count+=1
+        return {'updated':count}
