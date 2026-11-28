@@ -251,8 +251,8 @@ def register(app, current_user, session_factory):
         from models import utcnow
         from fastapi import HTTPException
         with session_factory()() as db:
-            ids=[a.id for a in db.scalars(select(Asset)).all() if a.kind=='gold' and a.symbol=='XAU' and (not (q:=db.get(AssetQuote,a.id)) or q.observed_at < utcnow()-timedelta(minutes=15))]
-        if not ids: return {'updated':0}
+            ids=[a.id for a in db.scalars(select(Asset)).all() if a.kind=='gold' and a.symbol=='XAU']
+        if not ids: return {'updated':0,'status':'no_asset'}
         key=os.environ.get('GOLDAPI_DEV_KEY','').strip()
         if not key: raise HTTPException(503,'API emas spot belum dikonfigurasi.')
         source='goldapi.dev spot 24K / gram'
@@ -323,7 +323,7 @@ def register(app, current_user, session_factory):
                 if not db.get(Asset,i) or (old and old.observed_at>=observed): continue
                 if save_quote(db, AssetQuote(asset_id=i,unit_price_idr=price,source=source,observed_at=observed)):
                     count+=1
-        return {'updated':count}
+        return {'updated':count,'status':'live','quote':{'unit_price_idr':str(price),'observed_at':observed.isoformat()+'Z','source':source}}
 
 
     @app.put('/api/portfolio/assets/{asset_id}')
