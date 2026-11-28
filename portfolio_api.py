@@ -319,12 +319,72 @@ def register(app, current_user, session_factory):
         return {'updated':count}
 
 
+    def editable_holding(db, holding_id):
+        from fastapi import HTTPException
+        asset_id=db.scalar(select(AssetTrade.asset_id).where(AssetTrade.id==holding_id))
+        if asset_id is None:
+            raise HTTPException(404,'Transaksi tidak ditemukan')
+        db.scalar(select(Asset).where(Asset.id==asset_id).with_for_update())
+        trade=db.scalar(select(AssetTrade).where(AssetTrade.id==holding_id).with_for_update())
+        if trade is None:
+            raise HTTPException(404,'Transaksi tidak ditemukan')
+        if trade.side!='buy' or db.scalar(select(AssetTrade.id).where(AssetTrade.asset_id==asset_id,AssetTrade.side=='sell').limit(1)) is not None:
+            raise HTTPException(409,'Aset memiliki penjualan; koreksi membutuhkan rekonsiliasi terlebih dahulu.')
+        return trade
+
+    @app.put('/api/portfolio/holdings/{holding_id}')
+    async def edit_holding(holding_id: int, request: Request):
+        current_user(request, write=True)
+        from fastapi import HTTPException
+        from decimal import InvalidOperation
+        from datetime import date
+        from models import Account
+        data=await request.json()
+        try:
+            quantity=Decimal(str(data['quantity']))
+            gross=int(str(data['gross_idr']))
+            fee=int(str(data.get('fee_idr',0)))
+            acquired=date.fromisoformat(data['trade_date'])
+            account_id=int(str(data['account_id']))
+            debit=data['affects_cash']
+            if not isinstance(debit,bool) or not quantity.is_finite() or not 0<quantity<Decimal('1e16') or quantity.as_tuple().exponent < -12 or not 0<gross<=10**13 or not 0<=fee<=10**13 or gross+fee>10**13:
+                raise ValueError()
+        except (KeyError,TypeError,ValueError,InvalidOperation):
+            raise HTTPException(400,'Data pembelian tidak valid')
+        with session_factory().begin() as db:
+            trade=editable_holding(db,holding_id)
+            account=db.get(Account,account_id)
+            if account is None or (account.archived and account_id!=trade.account_id):
+                raise HTTPException(400,'Rekening tidak tersedia')
+            trade.quantity=quantity
+            trade.gross_idr=gross
+            trade.fee_idr=fee
+            trade.trade_date=acquired
+            trade.account_id=account_id
+            link=db.get(PortfolioCashLink,trade.id)
+            if debit and link is None: db.add(PortfolioCashLink(trade_id=trade.id))
+            elif not debit and link is not None: db.delete(link)
+        return {'ok':True}
+
+    @app.delete('/api/portfolio/holdings/{holding_id}')
+    def delete_holding(holding_id: int, request: Request):
+        current_user(request, write=True)
+        with session_factory().begin() as db:
+            trade=editable_holding(db,holding_id)
+            link=db.get(PortfolioCashLink,trade.id)
+            restored=trade.gross_idr+trade.fee_idr if link is not None else 0
+            if link is not None:
+                db.delete(link)
+                db.flush()
+            db.delete(trade)
+        return {'ok':True,'restored_cash_idr':restored}
+
     @app.get('/api/portfolio/holdings')
     def holding_history(request: Request):
         current_user(request)
         with session_factory()() as db:
             trades=db.scalars(select(AssetTrade).order_by(AssetTrade.trade_date.desc(),AssetTrade.id.desc())).all()
-            return {'holdings':[{'id':t.id,'asset_id':t.asset_id,'account_id':t.account_id,'trade_date':t.trade_date.isoformat(),'quantity':str(t.quantity),'gross_idr':t.gross_idr,'fee_idr':t.fee_idr,'purchase_unit_price_idr':str(Decimal(t.gross_idr)/t.quantity),'affects_cash':bool(db.get(PortfolioCashLink,t.id))} for t in trades]}
+            return {'holdings':[{'id':t.id,'side':t.side,'asset_id':t.asset_id,'account_id':t.account_id,'trade_date':t.trade_date.isoformat(),'quantity':str(t.quantity),'gross_idr':t.gross_idr,'fee_idr':t.fee_idr,'purchase_unit_price_idr':str(Decimal(t.gross_idr)/t.quantity),'affects_cash':bool(db.get(PortfolioCashLink,t.id))} for t in trades]}
 
 
     @app.post('/api/portfolio/quotes/spot/refresh')
