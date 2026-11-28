@@ -39,3 +39,8 @@ class AssetQuote(Base):
     source: Mapped[str] = mapped_column(String(100))
     observed_at: Mapped[datetime] = mapped_column(DateTime)
     __table_args__ = (CheckConstraint('unit_price_idr > 0', name='ck_portfolio_quote_positive'),)
+
+
+class PortfolioCashLink(Base):
+    __tablename__ = 'portfolio_cash_links'
+    trade_id: Mapped[int] = mapped_column(ForeignKey('portfolio_trades.id', ondelete='CASCADE'), primary_key=True)
