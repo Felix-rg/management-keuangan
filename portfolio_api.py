@@ -1,7 +1,7 @@
 from decimal import Decimal
 from fastapi import Request
 from sqlalchemy import select
-from portfolio_models import Asset, AssetTrade, AssetQuote, PortfolioCashLink, AssetQuoteHistory
+from portfolio_models import Asset, AssetTrade, AssetQuote, PortfolioCashLink, AssetQuoteHistory, AssetProviderValue
 from portfolio_math import position
 
 def save_quote(db, quote):
@@ -143,6 +143,7 @@ def register(app, current_user, session_factory):
             assets = db.scalars(select(Asset).order_by(Asset.id)).all()
             trades = db.scalars(select(AssetTrade).order_by(AssetTrade.trade_date, AssetTrade.id)).all()
             quotes = {q.asset_id:q for q in db.scalars(select(AssetQuote)).all()}
+            provider_values = {v.asset_id:v for v in db.scalars(select(AssetProviderValue)).all()}
             grouped = {}
             for trade in trades:
                 grouped.setdefault(trade.asset_id, []).append(trade)
@@ -150,12 +151,50 @@ def register(app, current_user, session_factory):
             for asset in assets:
                 quote = quotes.get(asset.id)
                 result = position(grouped.get(asset.id, []), quote.unit_price_idr if quote else None)
-                items.append(dict(result, id=asset.id, name=asset.name, symbol=asset.symbol,
+                v=provider_values.get(asset.id)
+                valid=bool(v and v.quantity==Decimal(result['quantity']))
+                provider=dict(provider=v.provider,quantity=str(v.quantity),value_idr=v.value_idr,observed_at=v.observed_at.isoformat()+'Z',valid=valid,
+                    unrealized_idr=v.value_idr-result['cost_idr'] if valid else None,
+                    return_pct=round((v.value_idr-result['cost_idr'])*100/result['cost_idr'],2) if valid and result['cost_idr'] else None) if v else None
+                items.append(dict(result, provider_value=provider, id=asset.id, name=asset.name, symbol=asset.symbol,
                     kind=asset.kind, average_cost_idr=str(Decimal(result['cost_idr'])/Decimal(result['quantity'])) if Decimal(result['quantity']) else None, unit_price_idr=str(quote.unit_price_idr) if quote else None, quote_source=quote.source if quote else None,
                     quote_at=quote.observed_at.isoformat()+'Z' if quote else None,
                     quote_stale=bool(quote and quote.observed_at < utcnow()-timedelta(days=1)),
                     return_pct=round(result['unrealized_idr']*100/result['cost_idr'],2) if result['cost_idr'] and result['unrealized_idr'] is not None else None))
             return {'assets':items, 'total_cost_idr':sum(x['cost_idr'] for x in items), 'known_market_value_idr':sum(x['market_value_idr'] or 0 for x in items), 'known_unrealized_idr':sum(x['unrealized_idr'] or 0 for x in items), 'valuation_complete':all(x['market_value_idr'] is not None or Decimal(x['quantity']) == 0 for x in items)}
+
+    @app.put('/api/portfolio/assets/{asset_id}/provider-value')
+    async def provider_value(asset_id: int, request: Request):
+        current_user(request, write=True)
+        from fastapi import HTTPException
+        from decimal import InvalidOperation
+        from models import utcnow
+        data=await request.json()
+        try:
+            provider=str(data['provider']).strip()
+            qty=Decimal(str(data['quantity']))
+            value=int(str(data['value_idr']))
+            if not provider or len(provider)>100 or not qty.is_finite() or not 0<qty<Decimal('1e16') or qty.as_tuple().exponent < -12 or not 0<=value<=10**13:
+                raise ValueError()
+        except (KeyError,TypeError,ValueError,InvalidOperation):
+            raise HTTPException(400,'Data valuasi tidak valid')
+        with session_factory().begin() as db:
+            asset=db.scalar(select(Asset).where(Asset.id==asset_id).with_for_update())
+            if asset is None: raise HTTPException(404,'Aset tidak ditemukan')
+            trades=db.scalars(select(AssetTrade).where(AssetTrade.asset_id==asset_id).order_by(AssetTrade.trade_date,AssetTrade.id)).all()
+            if Decimal(position(trades,None)['quantity'])!=qty:
+                raise HTTPException(409,'Jumlah di laporan berbeda dengan kepemilikan. Koreksi riwayat transaksi dahulu.')
+            db.merge(AssetProviderValue(asset_id=asset_id,provider=provider,quantity=qty,value_idr=value,observed_at=utcnow()))
+        return {'ok':True}
+
+    @app.delete('/api/portfolio/assets/{asset_id}/provider-value')
+    def clear_provider_value(asset_id: int, request: Request):
+        current_user(request, write=True)
+        with session_factory().begin() as db:
+            db.scalar(select(Asset).where(Asset.id==asset_id).with_for_update())
+            v=db.get(AssetProviderValue,asset_id)
+            if v: db.delete(v)
+        return {'ok':True}
 
     @app.post('/api/portfolio/assets')
     async def add_asset(request: Request):
