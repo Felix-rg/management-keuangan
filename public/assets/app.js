@@ -391,6 +391,56 @@ async function loadPortfolio(){
    panel.querySelector('#holding-cost-preview').textContent='Total modal termasuk biaya: '+fmt(gross+fee)+'. Isi sesuai bukti transaksi; harga pasar hanya referensi.';
   }
   hf.addEventListener('input',updateHolding);hf.addEventListener('change',updateHolding);updateHolding();
+  let editingHolding=null;
+  const holdingHistory=document.createElement('section');
+  holdingHistory.className='receipt-import';
+  holdingHistory.innerHTML='<h2>Riwayat Kepemilikan</h2><p class="muted">Koreksi catatan pembelian yang salah. Ini tidak membatalkan transaksi di aplikasi penyedia aset.</p><div id="holding-history-list">Memuat riwayat...</div>';
+  hf.after(holdingHistory);
+  const cancelEdit=document.createElement('button');cancelEdit.type='button';cancelEdit.className='btn ghost';cancelEdit.textContent='Batal edit';cancelEdit.hidden=true;hf.append(cancelEdit);
+  const saveHolding=hf.querySelector('button');
+  function resetEdit(){
+   editingHolding=null;hf.reset();hf.elements.trade_date.value=jakarta();saveHolding.textContent='Simpan kepemilikan';cancelEdit.hidden=true;hf.elements.asset_id.disabled=false;updateHolding();
+  }
+  cancelEdit.onclick=resetEdit;
+  async function showHoldingHistory(){
+   const list=holdingHistory.querySelector('#holding-history-list');
+   try{
+    const data=await api('/portfolio/holdings');
+    if(!holdingHistory.isConnected)return;
+    list.replaceChildren();
+    if(!data.holdings.length){list.textContent='Belum ada pembelian aset.';return;}
+    for(const t of data.holdings){
+     const asset=p.assets.find(a=>Number(a.id)===Number(t.asset_id));
+     const card=document.createElement('div');card.className='summary-strip';
+     const details=document.createElement('div');
+     const title=document.createElement('b');title.textContent=(asset?.name||'Aset')+' · '+dateLabel(t.trade_date);details.append(title);
+     for(const line of ['Jumlah: '+t.quantity,'Modal: '+fmt(Number(t.gross_idr)+Number(t.fee_idr||0)),'Harga beli per unit: '+fmt(Math.round(Number(t.purchase_unit_price_idr))),'Rekening: '+acct(t.account_id)+' · '+(t.affects_cash?'Saldo dikurangi':'Tanpa perubahan saldo')]){
+      const label=document.createElement('p');label.textContent=line;details.append(label);
+     }
+     card.append(details);
+     if(t.side==='buy'){
+      const actions=document.createElement('div');actions.className='portfolio-actions';
+      const edit=document.createElement('button');edit.type='button';edit.className='btn ghost';edit.textContent='Edit pembelian';
+      edit.onclick=()=>{
+       editingHolding=t.id;receiptKey=null;hf.elements.asset_id.value=String(t.asset_id);hf.elements.asset_id.disabled=true;
+       hf.elements.account_id.value=String(t.account_id);hf.elements.purchase_mode.value='total';hf.elements.quantity.value=Number(t.quantity).toFixed(12).replace(/0+$/,'').replace(/\.$/,'');
+       hf.elements.gross_idr.value=String(t.gross_idr);hf.elements.fee_idr.value=String(t.fee_idr||0);hf.elements.trade_date.value=t.trade_date;hf.elements.affects_cash.checked=t.affects_cash;
+       saveHolding.textContent='Simpan perubahan';cancelEdit.hidden=false;updateHolding();hf.scrollIntoView({behavior:'smooth',block:'start'});
+      };
+      const del=document.createElement('button');del.type='button';del.className='btn ghost';del.textContent='Hapus pembelian';
+      del.onclick=async()=>{
+       if(!confirm('Hapus catatan '+(asset?.name||'aset')+' sebesar '+fmt(Number(t.gross_idr)+Number(t.fee_idr||0))+'? '+(t.affects_cash?'Saldo rekening akan dikembalikan.':'Saldo rekening tidak berubah.')))return;
+       del.disabled=true;
+       try{const r=await api('/portfolio/holdings/'+t.id,{method:'DELETE'});toast(r.restored_cash_idr?'Pembelian dihapus · saldo kembali '+fmt(r.restored_cash_idr):'Pembelian dihapus');await load();}
+       catch(e){toast(e.message);del.disabled=false;}
+      };
+      actions.append(edit,del);card.append(actions);
+     }
+     list.append(card);
+    }
+   }catch(e){list.textContent=e.message;}
+  }
+  showHoldingHistory();
   let receiptKey=null, receiptBusy=false;
   const receiptBox=document.createElement('section');
   receiptBox.className='receipt-import';
@@ -399,6 +449,7 @@ async function loadPortfolio(){
   const status=receiptBox.querySelector('#receipt-status'), raw=receiptBox.querySelector('#receipt-text'), preview=receiptBox.querySelector('#receipt-preview');
   let fileKey=null;
   async function applyReceipt(){
+   if(editingHolding!==null){status.textContent='Selesaikan atau batalkan edit pembelian dahulu.';return;}
    const parsed=window.ReceiptImport.parse(raw.value);
    preview.replaceChildren();
    if(!parsed.symbol){status.textContent=parsed.warnings.join(' ');return;}
@@ -435,7 +486,9 @@ async function loadPortfolio(){
    form.addEventListener('submit',async e=>{
     e.preventDefault();const data=Object.fromEntries(new FormData(form));const btn=form.querySelector('button');btn.disabled=true;
     try{if(id==='holding-form'){data.request_key=receiptKey||requestKey;data.affects_cash=form.elements.affects_cash.checked;delete data.purchase_mode;delete data.purchase_price;delete data.market_reference;}
-     await api(id==='quote-form'?path+'/'+encodeURIComponent(data.asset_id)+'/quote':path,{method:id==='quote-form'?'PUT':'POST',body:JSON.stringify(data)});
+     const isEdit=id==='holding-form'&&editingHolding!==null;
+     if(isEdit){delete data.request_key;}
+     await api(isEdit?path+'/'+editingHolding:id==='quote-form'?path+'/'+encodeURIComponent(data.asset_id)+'/quote':path,{method:isEdit||id==='quote-form'?'PUT':'POST',body:JSON.stringify(data)});
      toast('Data tersimpan');if(panel.isConnected)await load();
     }catch(err){toast(err.message)}finally{btn.disabled=false;}
    });
