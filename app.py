@@ -327,16 +327,20 @@ def bootstrap(request:Request, month:str|None=None):
         accounts=db.query(Account).order_by(Account.archived,Account.name).all()
         categories=db.query(Category).order_by(Category.kind,Category.name).all()
         recent=db.query(Transaction).filter(Transaction.tx_date>=first,Transaction.tx_date<stop).order_by(Transaction.tx_date.desc(),Transaction.id.desc()).limit(400).all()
-        total_rows=db.query(func.count(Transaction.id)).filter(Transaction.tx_date>=first,Transaction.tx_date<stop).scalar() or 0
+        total_rows=len(recent) if len(recent)<400 else (db.query(func.count(Transaction.id)).filter(Transaction.tx_date>=first,Transaction.tx_date<stop).scalar() or 0)
+        # One grouped query instead of seven sequential network round trips.
+        from sqlalchemy import extract
+        year=extract('year',Transaction.tx_date)
+        month_num=extract('month',Transaction.tx_date)
+        grouped=db.query(year,month_num,Transaction.kind,func.sum(Transaction.amount)).filter(
+            Transaction.tx_date>=add_months(first,-5),Transaction.tx_date<stop,
+            Transaction.kind.in_(['income','expense'])).group_by(year,month_num,Transaction.kind).all()
+        sums_by_month={(int(y),int(n),k):int(v) for y,n,k,v in grouped}
         months=[]
         for n in range(5,-1,-1):
             d=add_months(first,-n)
-            boundary=add_months(d,1)
-            sums=dict(db.query(Transaction.kind,func.coalesce(func.sum(Transaction.amount),0)).filter(
-                Transaction.tx_date>=d,Transaction.tx_date<boundary,Transaction.kind.in_(['income','expense'])).group_by(Transaction.kind).all())
-            months.append({'month':d.strftime('%Y-%m'),'income':int(sums.get('income',0)), 'expense':int(sums.get('expense',0))})
-        month_sum=dict(db.query(Transaction.kind,func.coalesce(func.sum(Transaction.amount),0)).filter(
-            Transaction.tx_date>=first,Transaction.tx_date<stop,Transaction.kind.in_(['income','expense'])).group_by(Transaction.kind).all())
+            months.append({'month':d.strftime('%Y-%m'),'income':sums_by_month.get((d.year,d.month,'income'),0),'expense':sums_by_month.get((d.year,d.month,'expense'),0)})
+        month_sum=months[-1]
         inflows=dict(db.query(Transaction.account_id,func.coalesce(func.sum(case((Transaction.kind=='income',Transaction.amount),else_=-Transaction.amount)),0)).group_by(Transaction.account_id).all())
         incoming=dict(db.query(Transaction.to_account_id,func.coalesce(func.sum(Transaction.amount),0)).filter(Transaction.kind=='transfer').group_by(Transaction.to_account_id).all())
         portfolio_debits=dict(db.query(AssetTrade.account_id,func.sum(case((AssetTrade.side=='buy',-AssetTrade.gross_idr-AssetTrade.fee_idr),else_=AssetTrade.gross_idr-AssetTrade.fee_idr))).join(PortfolioCashLink,PortfolioCashLink.trade_id==AssetTrade.id).group_by(AssetTrade.account_id).all())
@@ -353,7 +357,7 @@ def bootstrap(request:Request, month:str|None=None):
         return {'month':m,'accounts':[dict(row(a),balance=a.opening_balance+int(inflows.get(a.id,0))+int(incoming.get(a.id,0))) for a in accounts],
                 'categories':[row(c) for c in categories], 'transactions':[row(t) for t in recent],
                 'transaction_count':total_rows,'budgets':[dict(row(b),spent=int(bycat.get(b.category_id,0))) for b in budget],
-                'goals':[dict(row(g),saved=int(dict(deposits).get(g.id,0))) for g in goals],
+                'goals':[dict(row(g),saved=int(deposits.get(g.id,0))) for g in goals],
                 'debts':[dict(row(d),paid=int(paid.get(d.id,0))) for d in debts], 'recurring':[row(r) for r in recurring],
                 'expense_by_category':[{'category_id':c,'amount':int(total)} for c,total in bycat.items()],
                 'summary':{'income':int(month_sum.get('income',0)),'expense':int(month_sum.get('expense',0)),'balance':sum(a.opening_balance+int(inflows.get(a.id,0))+int(incoming.get(a.id,0)) for a in accounts)},
@@ -364,6 +368,11 @@ def bootstrap(request:Request, month:str|None=None):
 async def command(request:Request):
     current_user(request,write=True)
     payload=await request.json()
+    from starlette.concurrency import run_in_threadpool
+    return await run_in_threadpool(execute_command,payload)
+
+
+def execute_command(payload):
     entity=str(payload.get('entity',''))
     action=str(payload.get('action','create'))
     data=payload.get('data') or {}
