@@ -63,3 +63,40 @@ def register(app, current_user, session_factory):
                 raise HTTPException(404, 'Asset not found')
             db.merge(AssetQuote(asset_id=asset_id, unit_price_idr=price, source='manual', observed_at=utcnow()))
         return {'ok':True}
+
+    @app.post('/api/portfolio/holdings')
+    async def add_holding(request: Request):
+        current_user(request, write=True)
+        from fastapi import HTTPException
+        from decimal import Decimal, InvalidOperation
+        from datetime import date
+        from models import Account
+        from sqlalchemy.exc import IntegrityError
+        data = await request.json()
+        try:
+            quantity = Decimal(str(data['quantity']))
+            gross = int(str(data['gross_idr']))
+            account_id = int(str(data['account_id']))
+            asset_id = int(str(data['asset_id']))
+            acquired = date.fromisoformat(data['trade_date'])
+            key = data['request_key']
+            if not quantity.is_finite() or quantity <= 0 or quantity >= Decimal('1e16') or quantity.as_tuple().exponent < -12 or not 0 < gross <= 10**13 or not isinstance(key,str) or not 1 <= len(key) <= 80:
+                raise ValueError()
+        except (KeyError, TypeError, ValueError, InvalidOperation):
+            raise HTTPException(400, 'Invalid holding')
+        try:
+            with session_factory().begin() as db:
+                existing = db.scalar(select(AssetTrade).where(AssetTrade.request_key == key))
+                if existing:
+                    if (existing.asset_id, existing.account_id, existing.quantity, existing.gross_idr, existing.trade_date) != (asset_id, account_id, quantity, gross, acquired):
+                        raise HTTPException(409, 'Request key already used')
+                    return {'id':existing.id}
+                if not db.get(Asset, asset_id) or not db.get(Account, account_id):
+                    raise HTTPException(404, 'Asset or account not found')
+                holding = AssetTrade(asset_id=asset_id, account_id=account_id, trade_date=acquired,
+                    side='buy', quantity=quantity, gross_idr=gross, fee_idr=0, request_key=key)
+                db.add(holding)
+                db.flush()
+                return {'id':holding.id}
+        except IntegrityError:
+            raise HTTPException(409, 'Duplicate holding request')
