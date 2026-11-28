@@ -1,7 +1,7 @@
 from decimal import Decimal
 from fastapi import Request
 from sqlalchemy import select
-from portfolio_models import Asset, AssetTrade, AssetQuote
+from portfolio_models import Asset, AssetTrade, AssetQuote, PortfolioCashLink
 from portfolio_math import position
 
 def register(app, current_user, session_factory):
@@ -81,6 +81,8 @@ def register(app, current_user, session_factory):
             asset_id = int(str(data['asset_id']))
             acquired = date.fromisoformat(data['trade_date'])
             key = data['request_key']
+            debit = data.get('affects_cash', False)
+            if not isinstance(debit, bool): raise ValueError()
             if not quantity.is_finite() or quantity <= 0 or quantity >= Decimal('1e16') or quantity.as_tuple().exponent < -12 or not 0 < gross <= 10**13 or not isinstance(key,str) or not 1 <= len(key) <= 80:
                 raise ValueError()
         except (KeyError, TypeError, ValueError, InvalidOperation):
@@ -91,6 +93,8 @@ def register(app, current_user, session_factory):
                 if existing:
                     if (existing.asset_id, existing.account_id, existing.quantity, existing.gross_idr, existing.trade_date) != (asset_id, account_id, quantity, gross, acquired):
                         raise HTTPException(409, 'Request key already used')
+                    if bool(db.get(PortfolioCashLink, existing.id)) != debit:
+                        raise HTTPException(409, 'Request key already used')
                     return {'id':existing.id}
                 if not db.get(Asset, asset_id) or not db.get(Account, account_id):
                     raise HTTPException(404, 'Asset or account not found')
@@ -98,6 +102,8 @@ def register(app, current_user, session_factory):
                     side='buy', quantity=quantity, gross_idr=gross, fee_idr=0, request_key=key)
                 db.add(holding)
                 db.flush()
+                if debit:
+                    db.add(PortfolioCashLink(trade_id=holding.id))
                 return {'id':holding.id}
         except IntegrityError:
             raise HTTPException(409, 'Duplicate holding request')
