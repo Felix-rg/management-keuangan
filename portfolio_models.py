@@ -44,3 +44,12 @@ class AssetQuote(Base):
 class PortfolioCashLink(Base):
     __tablename__ = 'portfolio_cash_links'
     trade_id: Mapped[int] = mapped_column(ForeignKey('portfolio_trades.id', ondelete='CASCADE'), primary_key=True)
+
+
+class AssetQuoteHistory(Base):
+    __tablename__ = 'portfolio_quote_history'
+    asset_id: Mapped[int] = mapped_column(ForeignKey('portfolio_assets.id', ondelete='CASCADE'), primary_key=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime, primary_key=True)
+    unit_price_idr: Mapped[Decimal] = mapped_column(Numeric(28, 8))
+    source: Mapped[str] = mapped_column(String(100))
+    __table_args__ = (CheckConstraint('unit_price_idr > 0', name='ck_portfolio_history_positive'),)
