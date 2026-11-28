@@ -64,3 +64,20 @@ class AssetProviderValue(Base):
     value_idr: Mapped[int] = mapped_column(BigInteger)
     observed_at: Mapped[datetime] = mapped_column(DateTime)
     __table_args__ = (CheckConstraint('quantity > 0 AND value_idr >= 0', name='ck_provider_value_positive'),)
+
+
+class WealthSnapshot(Base):
+    __tablename__ = 'wealth_snapshots'
+    snapshot_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    liquid_idr: Mapped[int] = mapped_column(BigInteger)
+    asset_value_idr: Mapped[int] = mapped_column(BigInteger)
+    debt_net_idr: Mapped[int] = mapped_column(BigInteger)
+    net_worth_idr: Mapped[int] = mapped_column(BigInteger)
+    observed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+class WealthMission(Base):
+    __tablename__ = 'wealth_mission'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    target_idr: Mapped[int] = mapped_column(BigInteger)
+    monthly_savings_idr: Mapped[int] = mapped_column(BigInteger)
+    __table_args__ = (CheckConstraint('target_idr > 0 AND monthly_savings_idr >= 0', name='ck_wealth_mission_amount'),)
