@@ -70,6 +70,7 @@ function render(){
   const pages={dashboard:dashboard,transactions:transactions,accounts:accounts,categories:categories,budgets:budgets,goals:goals,debts:debts,recurring:recurring,reports:reports,portfolio:portfolioPage,settings:settings};
   $('#content').innerHTML=pages[st.section]();
   if(st.section==='portfolio') loadPortfolio();
+  if(st.section==='dashboard') void loadDashboardPortfolio();
 }
 function chart(){
   const trends=d().trend;
@@ -85,11 +86,27 @@ function breakdown(){
 function metric(tag,val,detail,icon='',cls=''){
   return `<div class="metric ${cls}"><div class="metric-tag"><span class="circle">${icon}</span>${esc(tag)}</div><div class="metric-amount" title="${fmt(val)}">${fmt(val)}</div><div class="metric-detail">${esc(detail)}</div></div>`;
 }
+async function loadDashboardPortfolio(){
+ const panel=document.querySelector('#dashboard-portfolio');if(!panel)return;
+ try{
+  const p=await api('/portfolio');if(!panel.isConnected||st.section!=='dashboard')return;
+  const debtNet=d().debts.reduce((sum,x)=>sum+(x.kind==='receivable'?1:-1)*Math.max(0,Number(x.amount)-Number(x.paid||0)),0);
+  const net=Number(d().summary.balance)+Number(p.known_market_value_idr)+debtNet;
+  const pnl=Number(p.known_unrealized_idr);
+  const pricedCost=p.assets.filter(a=>a.market_value_idr!==null).reduce((sum,a)=>sum+Number(a.cost_idr),0);
+  const percent=pricedCost?((pnl/pricedCost)*100).toLocaleString('id-ID',{maximumFractionDigits:2}):null;
+  panel.innerHTML=panelTitle('Ringkasan portofolio','<button data-section="portfolio" class="link-button">Lihat detail →</button>')+
+   '<div class="dashboard-portfolio-metrics"><div class="dashboard-portfolio-net"><small>'+ (p.valuation_complete?'Estimasi kekayaan bersih':'Kekayaan bersih parsial')+'</small><strong>'+fmt(net)+'</strong></div><div><small>Total modal aset</small><strong>'+fmt(p.total_cost_idr)+'</strong></div><div><small>Nilai pasar diketahui</small><strong>'+fmt(p.known_market_value_idr)+'</strong></div><div class="dashboard-portfolio-pnl"><small>P/L pasar (aset dengan harga)</small><strong class="'+(pnl<0?'amount-neg':'amount-pos')+'">'+fmt(pnl)+(percent===null?'':' ('+esc(percent)+'%)')+'</strong></div></div>'+
+   (p.assets.length?p.assets.filter(a=>Number(a.quantity)>0).map(a=>'<div class="dashboard-portfolio-row"><div><b>'+esc(a.name)+'</b><small>'+esc(a.quantity)+(a.kind==='gold'?' gram':' unit')+'</small></div><div><b>'+(a.market_value_idr===null?'Belum dinilai':fmt(a.market_value_idr))+'</b><small class="'+(Number(a.unrealized_idr)<0?'amount-neg':'amount-pos')+'">'+(a.unrealized_idr===null?'P/L belum tersedia':'P/L '+fmt(a.unrealized_idr))+'</small>'+(a.provider_value?.valid?'<small>'+esc(a.provider_value.provider)+' (manual): '+fmt(a.provider_value.value_idr)+' · P/L '+fmt(a.provider_value.unrealized_idr)+'</small>':'')+'</div></div>').join('')||'<p class="muted">Belum ada kepemilikan aset.</p>':'<p class="muted">Belum ada aset.</p>')+
+   '<p class="muted">Harga terakhir tersimpan; nilai penyedia manual ditampilkan terpisah dan tidak dijumlahkan dua kali.</p>';
+ }catch(e){if(panel.isConnected){panel.innerHTML=panelTitle('Ringkasan portofolio','<button data-section="portfolio" class="link-button">Lihat detail →</button>')+'<p class="muted">'+esc(e.message)+'</p>';}}
+}
 function dashboard(){
   const x=d(),s=x.summary,net=s.income-s.expense;
   const top=titleBlock('Uangmu, lebih terarah.',`Ringkasan kondisi keuangan ${monthLong(st.month)}.`, 'DASHBOARD / OVERVIEW',addBtn('transaction','Catat transaksi'));
   const accountsOpen=x.accounts.filter(a=>!a.archived);
   return top+`<div class="metrics">${metric('Total Saldo',s.balance,`${accountsOpen.length} akun tersambung`,'▣','dark')}${metric('Pemasukan',s.income,'Total masuk bulan ini','↗')}${metric('Pengeluaran',s.expense,'Total keluar bulan ini','↘')}${metric('Arus Kas Bersih',net,net>=0?'Pemasukan melebihi pengeluaran':'Pengeluaran melebihi pemasukan','⇌')}</div>
+  <section class="panel dashboard-portfolio" id="dashboard-portfolio"><h2>Ringkasan portofolio</h2><p class="muted">Memuat ringkasan aset...</p></section>
   <div class="grid-2"><section class="panel">${panelTitle('Arus kas 6 bulan','<span class="subtle">Pemasukan vs pengeluaran</span>')}${chart()}</section><section class="panel">${panelTitle('Pengeluaran terbesar')}${breakdown()}</section></div>
   <div class="grid-2"><section class="panel">${panelTitle('Transaksi terbaru',`<button data-section="transactions" class="link-button">Lihat semua →</button>`)}${tableTransactions(x.transactions.slice(0,6),false)}</section><section class="panel">${panelTitle('Akun & saldo',`<button data-section="accounts" class="link-button">Kelola →</button>`)}${accountsOpen.length?accountsOpen.map(a=>`<div class="summary-strip"><span>${esc(a.name)}<small class="muted"> · ${esc(kindTitle(a.kind))}</small></span><b>${fmt(a.balance)}</b></div>`).join(''):empty('Belum ada akun')}</section></div>`;
 }
