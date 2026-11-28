@@ -286,6 +286,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
 function portfolioPage(){
  return titleBlock('Portofolio','Pantau kepemilikan aset yang dicatat manual.','INVESTASI')+'<section class="panel" id="portfolio-panel">Memuat portofolio...</section>';
 }
+let portfolioTab='overview';
 let portfolioSpotAttempt=0;
 let portfolioLiveBusy=false;
 let portfolioLiveTimer=null;
@@ -317,8 +318,8 @@ async function loadPortfolio(){
    async function showHistory(period){
     selectedPeriod=period;
     const request=++chartRequest;
-    let chart=card.querySelector('.price-history');
-    if(!chart){chart=document.createElement('section');chart.className='price-history';card.append(chart);}
+    let chart=card.querySelector('.market-chart');
+    if(!chart){chart=document.createElement('section');chart.className='price-history market-chart';card.append(chart);}
     chart.replaceChildren();
     const controls=document.createElement('div');controls.className='history-periods';
     for(const [key,label] of [['1d','1H'],['7d','7H'],['30d','1B']]){
@@ -350,7 +351,7 @@ async function loadPortfolio(){
      if(points.length<2||times[times.length-1]-times[0]<(end-start)*0.2){const note=document.createElement('p');note.textContent='Data hanya mencakup sebagian kecil periode ini; grafik belum menunjukkan tren penuh.';body.append(note);}
     }catch(e){if(request===chartRequest)body.textContent=e.message;}
    }
-   history.onclick=()=>showHistory(selectedPeriod);
+   history.onclick=()=>{const existing=card.querySelector('.market-chart');if(existing){chartRequest++;existing.remove();return;}showHistory(selectedPeriod);};
    card.refreshOpenHistory=()=>{if(selectedPeriod==='1d'&&card.querySelector('.price-history'))showHistory(selectedPeriod);};
    const providerBox=document.createElement('section');providerBox.className='price-history';
    const pv=a.provider_value;
@@ -467,7 +468,7 @@ async function loadPortfolio(){
        editingHolding=t.id;receiptKey=null;hf.elements.asset_id.value=String(t.asset_id);hf.elements.asset_id.disabled=true;
        hf.elements.account_id.value=String(t.account_id);hf.elements.purchase_mode.value='total';hf.elements.quantity.value=Number(t.quantity).toFixed(12).replace(/0+$/,'').replace(/\.$/,'');
        hf.elements.gross_idr.value=String(t.gross_idr);hf.elements.fee_idr.value=String(t.fee_idr||0);hf.elements.trade_date.value=t.trade_date;hf.elements.affects_cash.checked=t.affects_cash;
-       saveHolding.textContent='Simpan perubahan';cancelEdit.hidden=false;updateHolding();hf.scrollIntoView({behavior:'smooth',block:'start'});
+       saveHolding.textContent='Simpan perubahan';cancelEdit.hidden=false;updateHolding();switchPortfolioTab('record');hf.scrollIntoView({behavior:'smooth',block:'start'});
       };
       const del=document.createElement('button');del.type='button';del.className='btn ghost';del.textContent='Hapus pembelian';
       del.onclick=async()=>{
@@ -482,7 +483,6 @@ async function loadPortfolio(){
     }
    }catch(e){list.textContent=e.message;}
   }
-  showHoldingHistory();
   let receiptKey=null, receiptBusy=false;
   const receiptBox=document.createElement('section');
   receiptBox.className='receipt-import';
@@ -522,6 +522,28 @@ async function loadPortfolio(){
   });
   receiptBox.querySelector('#receipt-parse').addEventListener('click',async()=>{if(!receiptBusy)try{await applyReceipt();}catch(e){status.textContent=e.message;}});
 
+  const sections={};
+  const nav=document.createElement('nav');nav.className='portfolio-tabs';nav.setAttribute('aria-label','Menu portofolio');
+  for(const [key,label] of [['overview','Ringkasan'],['record','Catat aset'],['history','Riwayat'],['settings','Kelola']]){
+   const b=document.createElement('button');b.type='button';b.className='btn ghost';b.textContent=label;b.dataset.portfolioTab=key;b.onclick=()=>switchPortfolioTab(key);nav.append(b);
+   const section=document.createElement('section');section.className='portfolio-tab-panel';sections[key]=section;
+  }
+  const assetForm=panel.querySelector('#asset-form'),quoteForm=panel.querySelector('#quote-form');
+  for(const form of [assetForm,quoteForm]){const heading=form.previousElementSibling;if(heading?.tagName==='H2')sections.settings.append(heading);sections.settings.append(form);}
+  const holdingHeading=receiptBox.previousElementSibling;
+  if(holdingHeading?.tagName==='H2')sections.record.append(holdingHeading);
+  sections.record.append(receiptBox,hf);
+  sections.history.append(holdingHistory);
+  while(panel.firstChild)sections.overview.append(panel.firstChild);
+  panel.append(nav,...Object.values(sections));
+  let historyRequested=false;
+  function switchPortfolioTab(key){
+   portfolioTab=key;
+   for(const [name,section] of Object.entries(sections))section.hidden=name!==key;
+   for(const b of nav.querySelectorAll('button')){const active=b.dataset.portfolioTab===key;b.classList.toggle('primary',active);b.classList.toggle('ghost',!active);b.setAttribute('aria-pressed',String(active));}
+   if(key==='history'&&!historyRequested){historyRequested=true;void showHoldingHistory();}
+  }
+  switchPortfolioTab(portfolioTab);
   for(const [id,path] of [['asset-form','/portfolio/assets'],['holding-form','/portfolio/holdings'],['quote-form','/portfolio/assets']]){
    const form=panel.querySelector('#'+id);
    const requestKey=crypto.randomUUID();
