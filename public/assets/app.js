@@ -301,27 +301,38 @@ async function loadPortfolio(){
    edit.onclick=async()=>{const name=prompt('Nama aset',a.name);if(name===null||!name.trim())return;edit.disabled=true;try{await api('/portfolio/assets/'+a.id,{method:'PUT',body:JSON.stringify({name})});await loadPortfolio();}catch(e){toast(e.message);}finally{edit.disabled=false;}};
    del.onclick=async()=>{if(!confirm('Hapus aset '+a.name+'? Aset dengan transaksi tidak dapat dihapus.'))return;del.disabled=true;try{await api('/portfolio/assets/'+a.id,{method:'DELETE'});await loadPortfolio();}catch(e){toast(e.message);}finally{del.disabled=false;}};
    const history=document.createElement('button');history.className='btn ghost';history.textContent='Grafik harga';
-   history.onclick=async()=>{
-    history.disabled=true;
+   let selectedPeriod='1d', chartRequest=0;
+   async function showHistory(period){
+    selectedPeriod=period;
+    const request=++chartRequest;
+    let chart=card.querySelector('.price-history');
+    if(!chart){chart=document.createElement('section');chart.className='price-history';card.append(chart);}
+    chart.replaceChildren();
+    const controls=document.createElement('div');controls.className='history-periods';
+    for(const [key,label] of [['1d','1H'],['7d','7H'],['30d','1B']]){
+     const b=document.createElement('button');b.type='button';b.className='btn '+(key===period?'primary':'ghost');b.textContent=label;b.setAttribute('aria-pressed',String(key===period));b.onclick=()=>showHistory(key);controls.append(b);
+    }
+    const body=document.createElement('div');body.className='history-body';body.textContent='Memuat harga...';chart.append(controls,body);
     try{
-     const result=await api('/portfolio/assets/'+a.id+'/history');
-     let chart=card.querySelector('.price-history');
-     if(!chart){chart=document.createElement('section');chart.className='price-history';card.append(chart);}
-     chart.replaceChildren();
-     const points=result.history.filter(q=>Number.isFinite(Number(q.unit_price_idr)));
-     if(!points.length){chart.textContent='Belum ada riwayat harga.';return;}
+     const result=await api('/portfolio/assets/'+a.id+'/history?period='+period);
+     if(request!==chartRequest||!chart.isConnected)return;
+     body.replaceChildren();
+     const points=result.history.filter(q=>Number.isFinite(Number(q.unit_price_idr))&&Number.isFinite(Date.parse(q.observed_at)));
+     if(!points.length){body.textContent='Belum ada data harga pada periode ini.';return;}
      const prices=points.map(q=>Number(q.unit_price_idr)),lo=Math.min(...prices),hi=Math.max(...prices);
-     const times=points.map(q=>Date.parse(q.observed_at)),start=times[0],end=times[times.length-1];
+     const times=points.map(q=>Date.parse(q.observed_at)),end=Date.now(),start=end-({'1d':1,'7d':7,'30d':30}[period])*86400000;
      const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
-     svg.setAttribute('viewBox','0 0 320 125');svg.setAttribute('role','img');svg.setAttribute('aria-label','Grafik riwayat harga '+a.name);
-     const coords=prices.map((v,i)=>[12+(end>start?(times[i]-start)/(end-start):0.5)*296,110-(hi>lo?(v-lo)/(hi-lo):0.5)*95]);
+     svg.setAttribute('viewBox','0 0 320 145');svg.setAttribute('role','img');svg.setAttribute('aria-label','Grafik riwayat harga '+a.name);
+     const coords=prices.map((v,i)=>[12+Math.max(0,Math.min(1,(times[i]-start)/(end-start)))*296,120-(hi>lo?(v-lo)/(hi-lo):0.5)*100]);
      const line=document.createElementNS(ns,'polyline');line.setAttribute('points',coords.map(p=>p.join(',')).join(' '));line.setAttribute('fill','none');line.setAttribute('stroke','currentColor');line.setAttribute('stroke-width','2');svg.append(line);
      for(const p of [coords[0],coords[coords.length-1]]){const c=document.createElementNS(ns,'circle');c.setAttribute('cx',p[0]);c.setAttribute('cy',p[1]);c.setAttribute('r','3');c.setAttribute('fill','currentColor');svg.append(c);}
      const label=document.createElement('p');label.textContent='Terendah '+fmt(lo)+' · Tertinggi '+fmt(hi)+' · '+points.length+' catatan';
-     const dates=document.createElement('p');dates.textContent=new Date(start).toLocaleDateString('id-ID',{timeZone:'Asia/Jakarta'})+' – '+new Date(end).toLocaleDateString('id-ID',{timeZone:'Asia/Jakarta'});
-     chart.append(label,svg,dates);
-    }catch(e){toast(e.message);}finally{history.disabled=false;}
-   };
+     const dates=document.createElement('p');const opt=period==='1d'?{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'}:{timeZone:'Asia/Jakarta',day:'numeric',month:'short'};dates.textContent=new Date(start).toLocaleString('id-ID',opt)+' – '+new Date(end).toLocaleString('id-ID',opt)+' WIB';
+     body.append(label,svg,dates);
+     if(points.length<2){const note=document.createElement('p');note.textContent='Belum cukup data untuk menunjukkan tren.';body.append(note);}
+    }catch(e){if(request===chartRequest)body.textContent=e.message;}
+   }
+   history.onclick=()=>showHistory(selectedPeriod);
    actions.append(edit,del,history);card.append(actions);
   });
   if(spotNotice)toast(spotNotice);
