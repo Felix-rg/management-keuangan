@@ -138,10 +138,12 @@ def test_portfolio_integration():
 
 
 def test_login_attempts_persisted():
+    # Use a dedicated client fingerprint so rate-limit state cannot leak into other tests.
+    headers={'x-real-ip':'192.0.2.42'}
     for n in range(8):
-        r=client.post('/api/auth/login',json={'username':'owner','password':'wrong'})
+        r=client.post('/api/auth/login',headers=headers,json={'username':'owner','password':'wrong'})
         assert r.status_code==401,(n,r.text)
-    r=client.post('/api/auth/login',json={'username':'owner','password':'wrong'})
+    r=client.post('/api/auth/login',headers=headers,json={'username':'owner','password':'wrong'})
     assert r.status_code==429,r.text
 
 
@@ -165,5 +167,10 @@ def test_asset_management_and_price_history():
     assert [Decimal(x['unit_price_idr']) for x in result.json()['history']]==[Decimal(1000),Decimal(1200)]
     assert client.delete(path,headers=h).status_code==200
     assert client.get(path+'/history').status_code==404
-    held=next(x for x in client.get('/api/portfolio').json()['assets'] if x['symbol']=='TESTGOLD')
-    assert client.delete('/api/portfolio/assets/'+str(held['id']),headers=h).status_code==409
+    account=bootstrap()['accounts'][0]['id']
+    r=client.post('/api/portfolio/assets',headers=h,json={'name':'Protected test','symbol':'PROTECTEDTEST','kind':'other'})
+    assert r.status_code==200,r.text
+    held=r.json()['id']
+    r=client.post('/api/portfolio/holdings',headers=h,json={'asset_id':held,'account_id':account,'quantity':'1','gross_idr':1000,'trade_date':'2026-10-12','request_key':'protected-test-holding','affects_cash':False})
+    assert r.status_code==200,r.text
+    assert client.delete('/api/portfolio/assets/'+str(held),headers=h).status_code==409
