@@ -32,12 +32,37 @@ def register(app, current_user, session_factory):
         from urllib.request import urlopen, Request as URLRequest
         from urllib.parse import urlencode
         import json
-        if period not in ('7d','30d'):
+        durations={'1d':1,'7d':7,'30d':30}
+        if period not in durations:
             raise HTTPException(400, 'Periode tidak tersedia')
         with session_factory()() as db:
             asset = db.get(Asset, asset_id)
-            if asset is None or asset.kind != 'gold' or asset.symbol != 'XAU':
-                raise HTTPException(404, 'Riwayat pasar hanya untuk XAU')
+            if asset is None:
+                raise HTTPException(404, 'Aset tidak ditemukan')
+            kind,symbol=asset.kind,asset.symbol
+        mapping={'BTC':'bitcoin','ETH':'ethereum','SOL':'solana'}
+        if kind=='crypto' and symbol in mapping:
+            import os
+            headers={'Accept':'application/json','User-Agent':'KeuanganMandiri/3'}
+            key=os.getenv('COINGECKO_DEMO_API_KEY','').strip()
+            if key: headers['x-cg-demo-api-key']=key
+            url='https://api.coingecko.com/api/v3/coins/'+mapping[symbol]+'/market_chart?'+urlencode({'vs_currency':'idr','days':durations[period]})
+            try:
+                with urlopen(URLRequest(url,headers=headers),timeout=8) as response:
+                    payload=json.loads(response.read(1048576),parse_float=Decimal)
+                history={}
+                cutoff=datetime.now(timezone.utc)-timedelta(days=durations[period],minutes=5)
+                for t,v in payload['prices']:
+                    stamp=datetime.fromtimestamp(float(t)/1000,timezone.utc)
+                    price=Decimal(str(v))
+                    if cutoff<=stamp<=datetime.now(timezone.utc)+timedelta(minutes=5) and price.is_finite() and 0<price<Decimal('1e20'):
+                        history[stamp.isoformat()]={'observed_at':stamp.isoformat(),'unit_price_idr':str(price),'source':'CoinGecko'}
+                if not history: raise ValueError('Empty prices')
+                return {'currency':'IDR','unit':'coin','source':'CoinGecko','history':[history[t] for t in sorted(history)]}
+            except Exception:
+                raise HTTPException(503,'Riwayat CoinGecko tidak tersedia.') from None
+        if kind!='gold' or symbol!='XAU' or period=='1d':
+            raise HTTPException(404, 'Riwayat pasar tidak tersedia')
         now = datetime.now(timezone.utc)
         first = now.date() - timedelta(days=6 if period == '7d' else 29)
         params = urlencode({'symbol':'XAU-USD-SPOT','interval':'1d','from':first.isoformat(),'to':now.date().isoformat(),'limit':40})
@@ -126,7 +151,7 @@ def register(app, current_user, session_factory):
                 quote = quotes.get(asset.id)
                 result = position(grouped.get(asset.id, []), quote.unit_price_idr if quote else None)
                 items.append(dict(result, id=asset.id, name=asset.name, symbol=asset.symbol,
-                    kind=asset.kind, unit_price_idr=str(quote.unit_price_idr) if quote else None, quote_source=quote.source if quote else None,
+                    kind=asset.kind, average_cost_idr=str(Decimal(result['cost_idr'])/Decimal(result['quantity'])) if Decimal(result['quantity']) else None, unit_price_idr=str(quote.unit_price_idr) if quote else None, quote_source=quote.source if quote else None,
                     quote_at=quote.observed_at.isoformat()+'Z' if quote else None,
                     quote_stale=bool(quote and quote.observed_at < utcnow()-timedelta(days=1)),
                     return_pct=round(result['unrealized_idr']*100/result['cost_idr'],2) if result['cost_idr'] and result['unrealized_idr'] is not None else None))
@@ -185,6 +210,8 @@ def register(app, current_user, session_factory):
         try:
             quantity = Decimal(str(data['quantity']))
             gross = int(str(data['gross_idr']))
+            fee = int(str(data.get('fee_idr', 0)))
+            if not 0 <= fee <= 10**13 or gross + fee > 10**13: raise ValueError()
             account_id = int(str(data['account_id']))
             asset_id = int(str(data['asset_id']))
             acquired = date.fromisoformat(data['trade_date'])
@@ -199,7 +226,7 @@ def register(app, current_user, session_factory):
             with session_factory().begin() as db:
                 existing = db.scalar(select(AssetTrade).where(AssetTrade.request_key == key))
                 if existing:
-                    if (existing.asset_id, existing.account_id, existing.quantity, existing.gross_idr, existing.trade_date) != (asset_id, account_id, quantity, gross, acquired):
+                    if (existing.asset_id, existing.account_id, existing.quantity, existing.gross_idr, existing.fee_idr, existing.trade_date) != (asset_id, account_id, quantity, gross, fee, acquired):
                         raise HTTPException(409, 'Request key already used')
                     if bool(db.get(PortfolioCashLink, existing.id)) != debit:
                         raise HTTPException(409, 'Request key already used')
@@ -207,7 +234,7 @@ def register(app, current_user, session_factory):
                 if not db.get(Asset, asset_id) or not db.get(Account, account_id):
                     raise HTTPException(404, 'Asset or account not found')
                 holding = AssetTrade(asset_id=asset_id, account_id=account_id, trade_date=acquired,
-                    side='buy', quantity=quantity, gross_idr=gross, fee_idr=0, request_key=key)
+                    side='buy', quantity=quantity, gross_idr=gross, fee_idr=fee, request_key=key)
                 db.add(holding)
                 db.flush()
                 if debit:
@@ -297,7 +324,7 @@ def register(app, current_user, session_factory):
         current_user(request)
         with session_factory()() as db:
             trades=db.scalars(select(AssetTrade).order_by(AssetTrade.trade_date.desc(),AssetTrade.id.desc())).all()
-            return {'holdings':[{'id':t.id,'asset_id':t.asset_id,'account_id':t.account_id,'trade_date':t.trade_date.isoformat(),'quantity':str(t.quantity),'gross_idr':t.gross_idr,'affects_cash':bool(db.get(PortfolioCashLink,t.id))} for t in trades]}
+            return {'holdings':[{'id':t.id,'asset_id':t.asset_id,'account_id':t.account_id,'trade_date':t.trade_date.isoformat(),'quantity':str(t.quantity),'gross_idr':t.gross_idr,'fee_idr':t.fee_idr,'purchase_unit_price_idr':str(Decimal(t.gross_idr)/t.quantity),'affects_cash':bool(db.get(PortfolioCashLink,t.id))} for t in trades]}
 
 
     @app.post('/api/portfolio/quotes/spot/refresh')
