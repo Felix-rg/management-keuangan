@@ -43,3 +43,5 @@
  #portfolio-panel form{grid-template-columns:minmax(0,1fr)}
  #portfolio-panel form input,#portfolio-panel form select{min-width:0;max-width:100%;box-sizing:border-box}
 }
+
+.history-periods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:12px}.history-periods .btn{width:100%;min-width:0}.history-body{min-width:0;overflow-wrap:anywhere}
