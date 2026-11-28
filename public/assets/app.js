@@ -8,7 +8,7 @@ const initialMonth = () => jakarta().slice(0,7);
 const dateLabel = s => s ? new Date(s + 'T12:00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'}) : '—';
 const pct = (a,b) => b > 0 ? Math.max(0, Math.round(a / b * 100)) : 0;
 const st = { user:'owner', csrf:'', data:null, section:'dashboard', month:initialMonth(), modal:null, filter:'' };
-const navNames = {dashboard:'Ringkasan',transactions:'Transaksi',accounts:'Akun & Saldo',categories:'Kategori',budgets:'Anggaran',goals:'Target Keuangan',debts:'Hutang & Piutang',recurring:'Berulang',reports:'Laporan',portfolio:'Portofolio',planner:'Smart Planner',settings:'Pengaturan'};
+const navNames = {dashboard:'Ringkasan',transactions:'Transaksi',accounts:'Akun & Saldo',categories:'Kategori',budgets:'Anggaran',goals:'Target Keuangan',debts:'Hutang & Piutang',recurring:'Berulang',reports:'Laporan',portfolio:'Portofolio',planner:'Smart Planner',wealth:'Wealth OS',settings:'Pengaturan'};
 let toastTimer;
 
 async function api(path, options={}) {
@@ -67,11 +67,12 @@ const safeProgress = (a,b) => `<div class="progress-track"><div class="progress-
 function render(){
   for(const b of document.querySelectorAll('[data-section]'))b.classList.toggle('active',b.dataset.section===st.section);
   $('#breadcrumb-label').textContent=navNames[st.section];
-  const pages={dashboard:dashboard,transactions:transactions,accounts:accounts,categories:categories,budgets:budgets,goals:goals,debts:debts,recurring:recurring,reports:reports,portfolio:portfolioPage,planner:plannerPage,settings:settings};
+  const pages={dashboard:dashboard,transactions:transactions,accounts:accounts,categories:categories,budgets:budgets,goals:goals,debts:debts,recurring:recurring,reports:reports,portfolio:portfolioPage,planner:plannerPage,wealth:wealthPage,settings:settings};
   $('#content').innerHTML=pages[st.section]();
   if(st.section==='portfolio') loadPortfolio();
   if(st.section==='dashboard') void loadDashboardPortfolio();
   if(st.section==='planner') void loadPlanner();
+  if(st.section==='wealth') void loadWealth();
 }
 function chart(){
   const trends=d().trend;
@@ -328,6 +329,53 @@ window.addEventListener('DOMContentLoaded',async()=>{
   catch(e){showAuth();}
 });
 
+
+
+function wealthPage(){
+ return titleBlock('Wealth Command Center','Pantau kekayaan bersih, target tabungan, dan perkembangan penghasilan.','PERSONAL WEALTH OS')+'<section class="panel" id="wealth-panel"><p class="muted">Memuat laporan kekayaan...</p></section>';
+}
+function wealthProjection(target,current,monthly){
+ const gap=Math.max(0,target-current);
+ return gap===0?0:monthly>0?Math.ceil(gap/monthly):null;
+}
+async function loadWealth(){
+ const panel=$('#wealth-panel'), token=st.csrf;if(!panel)return;
+ const active=()=>panel.isConnected&&st.csrf===token&&st.section==='wealth';
+ try{
+  const w=await api('/wealth');if(!active())return;
+  const c=w.current, mission=w.mission, incomplete=Number(c.missing_quotes)>0, stale=Number(c.stale_quotes)>0;
+  const months=w.months||[], recent=months.slice(-3), covered=recent.filter(m=>m.income_count>0&&m.expense_count>0).length===recent.length&&recent.length===3;
+  const avgIncome=Math.round(recent.reduce((n,m)=>n+m.income,0)/Math.max(1,recent.length));
+  const highestExpense=Math.max(0,...recent.map(m=>m.expense));
+  const estimated=covered?Math.max(0,avgIncome-highestExpense):0;
+  const latest=months[months.length-1],prev=months[months.length-2];
+  const change=latest&&prev&&latest.income_count&&prev.income_count?latest.income-prev.income:null;
+  const snapshots=w.snapshots||[],first=snapshots[0],last=snapshots[snapshots.length-1];
+  const growth=snapshots.length>=2?last.net_worth_idr-first.net_worth_idr:null;
+  const max=Math.max(1,...months.flatMap(m=>[m.income,m.expense]));
+  panel.innerHTML='<div class="wealth-hero"><p class="kicker">KEKAYAAN BERSIH TERCATAT</p><h2>'+fmt(c.net_worth_idr)+'</h2><p>Per '+esc(w.as_of)+' · '+(incomplete?'Valuasi belum lengkap':stale?'Sebagian harga aset sudah lama':'Berdasarkan harga tersimpan')+'</p><div class="progress-track"><div class="progress-fill" id="wealth-progress" style="width:0%"></div></div><p id="wealth-progress-label"></p></div>'+
+  '<div class="wealth-metrics">'+[['Saldo rekening',c.liquid_idr],['Nilai aset diketahui',c.asset_value_idr],['Piutang dikurangi utang',c.debt_net_idr],['Perubahan sejak snapshot pertama',growth]].map(([label,v])=>'<div class="wealth-metric"><small>'+esc(label)+'</small><strong>'+(v===null?'Belum ada data':fmt(v))+'</strong></div>').join('')+'</div>'+
+  (c.unlinked_assets?'<p class="muted">Ada '+Number(c.unlinked_assets)+' aset dengan transaksi yang tidak terhubung ke saldo rekening. Periksa pencatatan kas untuk menghindari penghitungan ganda.</p>':'')+
+  '<h2>Wealth Mission</h2><p class="muted">Simulasi tabungan tanpa asumsi imbal hasil. Target dan nominal tabungan dapat diubah.</p><form id="wealth-mission-form"><div class="planner-controls"><label>Target kekayaan (Rp)<input required name="target" type="number" min="1" max="10000000000000" step="1" value="'+Number(mission?.target_idr||100000000)+'"></label><label>Target tabungan per bulan (Rp)<input required name="monthly" type="number" min="0" max="10000000000000" step="1" value="'+Number(mission?.monthly_savings_idr??estimated)+'"></label></div><div id="wealth-projection" aria-live="polite"></div><div class="wealth-actions"><button type="submit" class="btn primary">Simpan target</button><button type="button" id="wealth-use-estimate" class="btn ghost" '+(!covered?'disabled':'')+'>Gunakan estimasi surplus</button></div></form>'+
+  '<h2>Financial Intelligence</h2><p class="muted">Dasar: 3 bulan kalender terakhir yang selesai. Pencatatan lengkap tetap perlu diperiksa.</p><div class="wealth-metrics">'+[['Rata-rata pemasukan',covered?avgIncome:null],['Pengeluaran tertinggi',covered?highestExpense:null],['Estimasi surplus konservatif',covered?estimated:null],['Perubahan pemasukan bulan terakhir',change]].map(([label,v])=>'<div class="wealth-metric"><small>'+esc(label)+'</small><strong>'+(v===null?'Data belum cukup':fmt(v))+'</strong></div>').join('')+'</div><p class="info-box">'+(!covered?'Riwayat belum mencukupi untuk estimasi otomatis.':avgIncome<highestExpense?'Potensi defisit. Prioritaskan kebutuhan dan kewajiban.':'Estimasi surplus belum memperhitungkan kewajiban baru atau pengeluaran yang belum tercatat. Periksa cadangan sebelum menentukan target tabungan.')+'</p>'+
+  '<h2>Income Growth</h2><p class="muted">Enam bulan kalender terakhir. Transfer internal tidak dihitung sebagai pemasukan.</p><div class="wealth-history">'+months.map(m=>'<div class="wealth-history-row"><b>'+esc(m.month)+'</b><div class="wealth-bars"><div style="width:'+Math.max(0,m.income/max*100)+'%"></div><div class="expense" style="width:'+Math.max(0,m.expense/max*100)+'%"></div></div><div class="wealth-history-values">Masuk '+fmt(m.income)+' · Keluar '+fmt(m.expense)+'<br>Gaji '+fmt(m.salary)+' · Usaha '+fmt(m.business)+' · Lainnya '+fmt(m.other_income)+'</div></div>').join('')+'</div>'+
+  '<h2>Riwayat kekayaan</h2><p class="muted">Snapshot harian dibuat ketika tombol Simpan snapshot ditekan. Catatan tanggal sama diperbarui, bukan digandakan. Tidak ada rekonstruksi saldo masa lalu.</p><button id="wealth-snapshot" class="btn primary" '+(incomplete||stale?'disabled':'')+'>Simpan snapshot hari ini</button><div class="wealth-history">'+(snapshots.length?snapshots.slice(-30).reverse().map(x=>'<div class="summary-strip"><b>'+esc(x.snapshot_date)+'</b><strong>'+fmt(x.net_worth_idr)+'</strong></div>').join(''):'<p class="muted">Belum ada snapshot.</p>')+'</div>';
+  const form=panel.querySelector('#wealth-mission-form'),target=form.elements.target,monthly=form.elements.monthly;
+  function paint(){
+   const t=target.valueAsNumber,m=monthly.valueAsNumber;
+   if(!Number.isSafeInteger(t)||t<=0||t>1e13||!Number.isSafeInteger(m)||m<0||m>1e13){panel.querySelector('#wealth-projection').textContent='Masukkan nominal rupiah yang valid.';return;}
+   const p=Math.max(0,Math.min(100,c.net_worth_idr/t*100));
+   panel.querySelector('#wealth-progress').style.width=(incomplete?0:p)+'%';
+   panel.querySelector('#wealth-progress-label').textContent=incomplete?'Progres belum dapat dihitung karena harga aset belum lengkap.':p.toFixed(2)+'% dari target '+fmt(t);
+   const n=wealthProjection(t,c.net_worth_idr,m);
+   panel.querySelector('#wealth-projection').textContent=incomplete||stale?'Estimasi waktu belum andal karena harga aset belum lengkap atau kedaluwarsa.':n===null?'Tidak ada estimasi waktu jika tabungan bulanan nol.':n===0?'Target tercapai berdasarkan nilai tercatat.':'Skenario: '+Math.floor(n/12)+' tahun '+(n%12)+' bulan jika tambahan tabungan konsisten dan nilai aset tidak berubah.';
+  }
+  target.oninput=monthly.oninput=paint;paint();
+  panel.querySelector('#wealth-use-estimate').onclick=()=>{monthly.value=estimated;paint();};
+  form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('[type=submit]');b.disabled=true;try{await api('/wealth/mission',{method:'PUT',body:JSON.stringify({target_idr:target.valueAsNumber,monthly_savings_idr:monthly.valueAsNumber})});if(active())toast('Target tersimpan.');}catch(e){if(active())toast(e.message);}finally{b.disabled=false;}};
+  const snap=panel.querySelector('#wealth-snapshot');snap.onclick=async()=>{snap.disabled=true;try{await api('/wealth/snapshot',{method:'POST'});if(active()){toast('Snapshot tersimpan.');await loadWealth();}}catch(e){if(active()){toast(e.message);snap.disabled=false;}}};
+ }catch(e){if(active())panel.textContent=e.message;}
+}
 
 function plannerPage(){
  return titleBlock('Smart Financial Planner','Rencana anggaran otomatis berdasarkan catatan keuangan.','FINANCIAL PLANNING')+'<section class="panel" id="planner-panel"><p class="muted">Menganalisis riwayat...</p></section>';
