@@ -24,17 +24,30 @@ async function api(path, options={}) {
   return data;
 }
 function toast(message) { const t=$('#toast'); t.textContent=message;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),3700); }
-function showAuth(){ st.csrf='';st.data=null;$('#mobile-drawer').classList.add('hidden');$('#auth-screen').classList.remove('hidden');$('#workspace').classList.add('hidden'); }
+function showAuth(){ loadGeneration++;loadedMonth=null;st.csrf='';st.data=null;$('#mobile-drawer').classList.add('hidden');$('#auth-screen').classList.remove('hidden');$('#workspace').classList.add('hidden'); }
 function showWork(){ $('#auth-screen').classList.add('hidden');$('#workspace').classList.remove('hidden');$('#side-username').textContent=st.user; }
 async function enter(){
   showWork(); $('#month-picker').value=st.month;
-  try { await api('/recurring/process',{method:'POST'}); } catch(e) { toast('Berulang: '+e.message); }
   await load();
+  if(st.csrf)void api('/recurring/process',{method:'POST'}).then(r=>{if(r.processed&&st.csrf)return load();}).catch(e=>toast('Berulang: '+e.message));
 }
+let loadGeneration=0;
+let loadedMonth=null;
 async function load(){
-  $('#content').innerHTML='<div class="panel"><p class="muted"><span class="spin">↻</span> Mengambil data dari Neon...</p></div>';
-  try { st.data=await api('/bootstrap?month='+encodeURIComponent(st.month)); render(); }
-  catch(e){ $('#content').innerHTML=`<div class="panel"><h2>Gagal memuat data</h2><p class="muted">${esc(e.message)}</p><button class="btn primary" id="retry-load">Coba ulang</button></div>`; }
+  const generation=++loadGeneration, month=st.month, token=st.csrf;
+  const content=$('#content');
+  const keepView=!!st.data&&loadedMonth===month;
+  if(!keepView)content.innerHTML='<div class="panel"><p class="muted"><span class="spin">↻</span> Mengambil data dari Neon...</p></div>';
+  content.setAttribute('aria-busy','true');
+  try {
+    const data=await api('/bootstrap?month='+encodeURIComponent(month));
+    if(generation!==loadGeneration||token!==st.csrf||month!==st.month)return;
+    st.data=data;loadedMonth=month;render();
+  }catch(e){
+    if(generation!==loadGeneration||token!==st.csrf)return;
+    if(keepView)toast('Data terakhir ditampilkan; sinkronisasi gagal: '+e.message);
+    else content.innerHTML='<div class="panel"><h2>Gagal memuat data</h2><p class="muted">'+esc(e.message)+'</p><button class="btn primary" id="retry-load">Coba ulang</button></div>';
+  }finally{if(generation===loadGeneration)content.removeAttribute('aria-busy');}
 }
 const d = () => st.data || {accounts:[],categories:[],transactions:[],budgets:[],goals:[],debts:[],recurring:[],expense_by_category:[],summary:{income:0,expense:0,balance:0},trend:[]};
 const find = (type,id) => d()[type]?.find(x=>Number(x.id)===Number(id));
@@ -204,9 +217,9 @@ async function submitModal(ev){
     if(meta.entity==='recurring')data.active=data.active==='true';
  }
  if(data.archived!==undefined)data.archived=data.archived==='true';
- const btn=form.querySelector('[type=submit]');btn.disabled=true;$('#modal-error').textContent='';
+ const btn=form.querySelector('[type=submit]');if(btn.disabled)return;btn.disabled=true;const buttonText=btn.textContent;btn.textContent='Menyimpan...';$('#modal-error').textContent='';
  try{await api('/command',{method:'POST',body:JSON.stringify({entity:meta.entity,action:meta.id?'update':'create',data})});modalClose();toast('Data berhasil disimpan.');await load();}
- catch(e){$('#modal-error').textContent=e.message;}finally{btn.disabled=false;}
+ catch(e){$('#modal-error').textContent=e.message;}finally{btn.disabled=false;btn.textContent=buttonText;}
 }
 async function removeEntity(entity,id){
  const target=find(({transaction:'transactions',account:'accounts',category:'categories',budget:'budgets',goal:'goals',debt:'debts',recurring:'recurring'})[entity],id);
@@ -241,7 +254,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
     if(target.dataset.section){st.section=target.dataset.section;st.filter='';$('#mobile-drawer').classList.add('hidden');render();window.scrollTo({top:0,behavior:'smooth'});}
     if(target.dataset.new)modalOpen(target.dataset.new,target.dataset.new==='budget'?{month:st.month}:{});
     if(target.dataset.edit){const [entity,id]=target.dataset.edit.split(':'); const prop={transaction:'transactions',account:'accounts',category:'categories',budget:'budgets',goal:'goals',debt:'debts',recurring:'recurring'}[entity]; modalOpen(entity,find(prop,id),Number(id));}
-    if(target.dataset.delete){const [entity,id]=target.dataset.delete.split(':');await removeEntity(entity,Number(id));}
+    if(target.dataset.delete){const [entity,id]=target.dataset.delete.split(':');target.disabled=true;try{await removeEntity(entity,Number(id));}finally{target.disabled=false;}}
     if(target.dataset.deposit)modalOpen('goal_deposit',{goal_id:target.dataset.deposit});
     if(target.dataset.pay)modalOpen('debt_payment',{debt_id:target.dataset.pay});
     if(target.id==='retry-load')load();
@@ -281,11 +294,7 @@ async function loadPortfolio(){
  if(!panel)return;
  try{
   let p=await api('/portfolio');
-  let spotNotice='';
-  if(p.assets.some(a=>a.kind==='gold'&&a.symbol==='XAU')&&Date.now()-portfolioSpotAttempt>=60000){
-   portfolioSpotAttempt=Date.now();
-   try{await api('/portfolio/quotes/spot/refresh',{method:'POST'});p=await api('/portfolio');}catch(err){spotNotice=err.message;}
-  }
+  // Render stored prices first; external refresh is non-blocking.
   if(!panel.isConnected)return;
   const debtNet=d().debts.reduce((sum,x)=>sum+(x.kind==='receivable'?1:-1)*Math.max(0,Number(x.amount)-Number(x.paid||0)),0);
   const netWorth=Number(d().summary.balance)+Number(p.known_market_value_idr)+debtNet;
@@ -374,7 +383,7 @@ async function loadPortfolio(){
    finally{portfolioLiveBusy=false;}
   }
   portfolioLiveTimer=setInterval(()=>{if(!panel.isConnected||st.section!=='portfolio'||!st.csrf){clearInterval(portfolioLiveTimer);portfolioLiveTimer=null;return;}pollSpot();},60000);
-  if(spotNotice)liveStatus.textContent='Pembaruan gagal: '+spotNotice;
+  void pollSpot();
   panel.querySelector('#asset-preset').addEventListener('change',e=>{const f=panel.querySelector('#asset-form');const v=e.target.value;if(v){f.elements.name.value=v==='XAU'?'Emas Spot 24K':'Emas Antam';f.elements.symbol.value=v;f.elements.kind.value='gold';}});
   panel.querySelector('#refresh-spot').addEventListener('click',()=>pollSpot(true));
   panel.querySelector('#refresh-gold').addEventListener('click',async e=>{const btn=e.target;btn.disabled=true;try{const r=await api('/portfolio/quotes/gold/refresh',{method:'POST'});toast(r.updated+' harga emas diperbarui');if(panel.isConnected)await loadPortfolio();}catch(err){toast(err.message);}finally{btn.disabled=false;}});
