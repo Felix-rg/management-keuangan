@@ -352,7 +352,40 @@ async function loadPortfolio(){
    }
    history.onclick=()=>showHistory(selectedPeriod);
    card.refreshOpenHistory=()=>{if(selectedPeriod==='1d'&&card.querySelector('.price-history'))showHistory(selectedPeriod);};
-   actions.append(edit,del,history);card.append(actions);
+   const providerBox=document.createElement('section');providerBox.className='price-history';
+   const pv=a.provider_value;
+   const label=document.createElement('b');label.textContent='Valuasi penyedia (manual)';providerBox.append(label);
+   const info=document.createElement('p');
+   info.textContent=pv?(pv.provider+' · '+fmt(pv.value_idr)+' · '+(pv.valid?'P/L '+fmt(pv.unrealized_idr)+' ('+pv.return_pct+'%)':'Jumlah berubah; perbarui laporan')+' · Dicatat '+new Date(pv.observed_at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})):'Belum ada laporan penyedia. Harga pasar global tetap ditampilkan terpisah.';
+   providerBox.append(info);
+   const form=document.createElement('form');
+   form.innerHTML='<label>Penyedia<input name="provider" required maxlength="100"></label><label>Jumlah aset pada laporan<input name="quantity" type="number" min="0.000000000001" step="any" required></label><label>Nilai saldo pada laporan (IDR)<input name="value_idr" type="number" min="0" step="1" required></label><label>Screenshot saldo DANA (opsional)<input name="screenshot" type="file" accept="image/png,image/jpeg,image/webp"></label><button type="button" class="btn ghost" data-read>Baca screenshot saldo</button><p role="status"></p><button type="submit" class="btn primary">Simpan valuasi penyedia</button>';
+   form.elements.provider.value=pv?.provider||(a.symbol==='XAU'?'DANA / Treasury':a.symbol==='BTC'?'FLOQ':'');
+   form.elements.quantity.value=String(pv?.quantity||a.quantity);
+   form.elements.value_idr.value=pv?String(pv.value_idr):'';
+   const read=form.querySelector('[data-read]'),state=form.querySelector('[role="status"]'),save=form.querySelector('[type="submit"]');
+   read.onclick=async()=>{
+    if(a.symbol!=='XAU'){state.textContent='OCR saldo saat ini hanya mendukung DANA eMAS.';return;}
+    read.disabled=true;save.disabled=true;
+    try{
+     const r=await window.ReceiptImport.read(form.elements.screenshot.files[0],m=>{state.textContent=m;});
+     const t=r.text.replace(/\s+/g,' ');
+     const q=t.match(/total\s*eMAS\s*(\d+[,.]\d+)\s*g\b/i);
+     const v=t.match(/nilai\s+tabungan\s+eMAS\s+kamu\s*[^\d]{0,20}Rp\s*([\d.,]+)/i);
+     if(!q||!v||!/treasury/i.test(t)){state.textContent='Format saldo belum terbaca lengkap; isi manual sesuai screenshot.';return;}
+     form.elements.provider.value='DANA / Treasury';form.elements.quantity.value=q[1].replace(',','.');form.elements.value_idr.value=v[1].replace(/[.,]/g,'');
+     state.textContent='Periksa jumlah dan nilai saldo sebelum menyimpan. Tidak ada transaksi yang dibuat.';
+    }catch(e){state.textContent=e.message;}finally{read.disabled=false;save.disabled=false;}
+   };
+   form.onsubmit=async e=>{
+    e.preventDefault();if(save.disabled)return;
+    if(!confirm('Simpan nilai laporan penyedia ini? Modal dan saldo rekening tidak berubah.'))return;
+    save.disabled=true;
+    try{await api('/portfolio/assets/'+a.id+'/provider-value',{method:'PUT',body:JSON.stringify({provider:form.elements.provider.value,quantity:form.elements.quantity.value,value_idr:form.elements.value_idr.value})});toast('Valuasi penyedia disimpan');await loadPortfolio();}catch(e){state.textContent=e.message;}finally{save.disabled=false;}
+   };
+   const toggle=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Catat atau perbarui valuasi penyedia';toggle.append(summary,form);providerBox.append(toggle);
+   if(pv){const clear=document.createElement('button');clear.type='button';clear.className='btn ghost';clear.textContent='Hapus valuasi penyedia';clear.onclick=async()=>{if(!confirm('Hapus laporan valuasi manual? Transaksi tetap tersimpan.'))return;clear.disabled=true;try{await api('/portfolio/assets/'+a.id+'/provider-value',{method:'DELETE'});await loadPortfolio();}catch(e){toast(e.message);clear.disabled=false;}};providerBox.append(clear);}
+   actions.append(edit,del,history);card.append(actions,providerBox);
   });
   if(portfolioLiveTimer!==null)clearInterval(portfolioLiveTimer);
   async function pollSpot(manual=false){
