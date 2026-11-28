@@ -525,7 +525,7 @@ def process_recurring(request:Request):
 def backup(request:Request):
     current_user(request)
     Session=session_factory()
-    tables=[Account,Category,Transaction,Budget,Goal,GoalDeposit,Debt,DebtPayment,Recurring,Asset,AssetTrade,AssetQuote,PortfolioCashLink]
+    tables=[Account,Category,Transaction,Budget,Goal,GoalDeposit,Debt,DebtPayment,Recurring,Asset,AssetTrade,AssetQuote,PortfolioCashLink,AssetQuoteHistory]
     with Session() as db:
         content={'format':'keuangan-mandiri-neon-v1','generated_at':datetime.now(timezone.utc).isoformat(),
                  'tables':{m.__tablename__:[row(x) for x in db.query(m).all()] for m in tables}}
@@ -534,6 +534,6 @@ def backup(request:Request):
         return response
 
 
-from portfolio_models import Asset, AssetTrade, AssetQuote, PortfolioCashLink
+from portfolio_models import Asset, AssetTrade, AssetQuote, PortfolioCashLink, AssetQuoteHistory
 from portfolio_api import register as register_portfolio
 register_portfolio(app, current_user, session_factory)
