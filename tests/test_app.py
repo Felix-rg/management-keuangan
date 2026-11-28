@@ -81,14 +81,6 @@ def test_core_workflow():
     assert client.get('/api/bootstrap').status_code==401
 
 
-def test_login_attempts_persisted():
-    for n in range(8):
-        r=client.post('/api/auth/login',json={'username':'owner','password':'wrong'})
-        assert r.status_code==401,(n,r.text)
-    r=client.post('/api/auth/login',json={'username':'owner','password':'wrong'})
-    assert r.status_code==429,r.text
-
-
 def test_health_and_database_status():
     res=client.get('/health')
     assert res.status_code==200
@@ -143,3 +135,13 @@ def test_portfolio_integration():
     assert a['market_value_idr']==12000
     assert a['unrealized_idr']==2000
     assert client.get('/api/backup').json()['tables']['portfolio_cash_links']
+
+
+def test_login_attempts_persisted():
+    for n in range(8):
+        r=client.post('/api/auth/login',json={'username':'owner','password':'wrong'})
+        assert r.status_code==401,(n,r.text)
+    r=client.post('/api/auth/login',json={'username':'owner','password':'wrong'})
+    assert r.status_code==429,r.text
+
+
