@@ -120,3 +120,26 @@ assert r.status_code == 307 and r.headers['location'] == '/index.html'
         r=subprocess.run([sys.executable, '-c', code], cwd=tmp, env=env,
                          capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
+
+
+def test_portfolio_integration():
+    csrf=login()
+    h={'X-CSRF-Token':csrf}
+    before=bootstrap()['summary']
+    account=bootstrap()['accounts'][0]['id']
+    r=client.post('/api/portfolio/assets',headers=h,json={'name':'Test gold','symbol':'TESTGOLD','kind':'gold'})
+    assert r.status_code==200,r.text
+    asset=r.json()['id']
+    data={'asset_id':asset,'account_id':account,'quantity':'2','gross_idr':10000,'trade_date':'2026-10-12','request_key':'test-holding-1','affects_cash':True}
+    for _ in range(2):
+        r=client.post('/api/portfolio/holdings',headers=h,json=data)
+        assert r.status_code==200,r.text
+    assert bootstrap()['summary']['balance']==before['balance']-10000
+    assert bootstrap()['summary']['expense']==before['expense']
+    r=client.put(f'/api/portfolio/assets/{asset}/quote',headers=h,json={'unit_price_idr':'6000'})
+    assert r.status_code==200,r.text
+    p=client.get('/api/portfolio').json()
+    a=next(x for x in p['assets'] if x['id']==asset)
+    assert a['market_value_idr']==12000
+    assert a['unrealized_idr']==2000
+    assert client.get('/api/backup').json()['tables']['portfolio_cash_links']
