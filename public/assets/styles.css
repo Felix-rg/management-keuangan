@@ -47,3 +47,13 @@
 .history-periods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:12px}.history-periods .btn{width:100%;min-width:0}.history-body{min-width:0;overflow-wrap:anywhere}
 
 .receipt-import{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;border:1px solid #e2e8f0;border-radius:14px;padding:14px;min-width:0;max-width:100%;box-sizing:border-box}.receipt-import input,.receipt-import textarea{width:100%;max-width:100%;min-width:0;box-sizing:border-box;font-size:16px}.receipt-import textarea{border:1px solid #dfe6ef;border-radius:8px;padding:10px;resize:vertical}.receipt-import button{min-height:44px}.receipt-import p{overflow-wrap:anywhere}.receipt-import details{min-width:0}.receipt-import summary{cursor:pointer;font-size:13px;font-weight:700}
+
+/* Compact portfolio navigation; preserve all forms without one long page. */
+.portfolio-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-bottom:18px;padding:5px;border:1px solid #e2e8f0;border-radius:12px;background:#f5f7fa}
+.portfolio-tabs .btn{width:100%;min-width:0;min-height:44px;padding:8px 4px;font-size:12px;white-space:normal;line-height:1.25;box-sizing:border-box}
+.portfolio-tab-panel{min-width:0;max-width:100%}
+.portfolio-tab-panel[hidden]{display:none!important}
+.portfolio-tab-panel>h2{margin-top:18px}
+.portfolio-tab-panel>h2:first-child{margin-top:0}
+#portfolio-panel .portfolio-tab-panel .price-history details summary{cursor:pointer;font-size:13px;font-weight:600}
+@media(max-width:680px){#portfolio-panel{padding:12px}.portfolio-tabs{gap:3px;margin-bottom:12px}.portfolio-tabs .btn{font-size:11px;padding:7px 3px}.portfolio-tab-panel .summary-strip{margin-bottom:10px}.portfolio-tab-panel .portfolio-actions{gap:6px}.portfolio-tab-panel .muted{font-size:12px}}
