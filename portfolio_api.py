@@ -25,20 +25,30 @@ def save_quote(db, quote):
 
 def register(app, current_user, session_factory):
     @app.get('/api/portfolio/assets/{asset_id}/history')
-    def quote_history(asset_id: int, request: Request):
+    def quote_history(asset_id: int, request: Request, period: str | None = None):
         current_user(request)
         from fastapi import HTTPException
+        from datetime import timedelta
+        from models import utcnow
+        durations = {'1d': 1, '7d': 7, '30d': 30}
+        if period is not None and period not in durations:
+            raise HTTPException(400, 'Periode tidak valid')
+        cutoff = utcnow() - timedelta(days=durations[period]) if period else None
         with session_factory()() as db:
             if db.get(Asset, asset_id) is None:
                 raise HTTPException(404, 'Aset tidak ditemukan')
-            rows = db.scalars(select(AssetQuoteHistory).where(AssetQuoteHistory.asset_id == asset_id)
-                .order_by(AssetQuoteHistory.observed_at.desc()).limit(365)).all()
+            query = select(AssetQuoteHistory).where(AssetQuoteHistory.asset_id == asset_id)
+            if cutoff is not None:
+                query = query.where(AssetQuoteHistory.observed_at >= cutoff)
+            query = query.order_by(AssetQuoteHistory.observed_at.desc())
+            rows = db.scalars(query if period else query.limit(365)).all()
             points = {q.observed_at: q for q in rows}
             latest = db.get(AssetQuote, asset_id)
-            if latest is not None:
+            if latest is not None and (cutoff is None or latest.observed_at >= cutoff):
                 points[latest.observed_at] = latest
+            ordered = sorted(points.items())
             return {'history': [{'observed_at': t.isoformat()+'Z', 'unit_price_idr': str(q.unit_price_idr),
-                'source': q.source} for t,q in sorted(points.items())][-365:]}
+                'source': q.source} for t,q in (ordered if period else ordered[-365:])]}
 
     @app.get('/api/portfolio')
     def portfolio(request: Request):
