@@ -7,13 +7,17 @@
   <meta name="description" content="Keuangan Mandiri. Kendalikan uangmu dalam satu dashboard pribadi.">
   <title>Keuangan Mandiri · Dashboard Pribadi</title>
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/km-touch.jpg">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="KM Finance">
   <link rel="stylesheet" href="/assets/styles.css">
   <script src="/assets/receipt-import.js" defer></script>
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
   <div id="auth-screen" class="auth-screen">
-    <div class="auth-brand"><span class="brand-mark">↗</span><strong>Keuangan<span>Mandiri</span></strong></div>
+    <div class="auth-brand"><img class="brand-mark km-brand-image" src="/assets/icon.svg" alt="KM" width="42" height="42"><strong>Keuangan<span>Mandiri</span></strong></div>
     <div class="auth-card">
       <div class="eyebrow">PRIVATE FINANCE WORKSPACE</div>
       <h1>Selamat datang kembali.</h1>
@@ -28,12 +32,12 @@
       </form>
       <div class="secure-hint">◈ Login pribadi · Data tersimpan di PostgreSQL (Neon)</div>
     </div>
-    <p class="auth-foot">KEUANGAN MANDIRI / YOUR MONEY, IN CONTROL.</p>
+    <p class="auth-foot">© 2026 Keuangan Mandiri · copyright byFx</p>
   </div>
 
   <div id="workspace" class="workspace hidden">
     <aside class="sidebar">
-      <div class="brand"><span class="brand-mark">↗</span><span>Keuangan<br><strong>Mandiri.</strong></span></div>
+      <div class="brand"><img class="brand-mark km-brand-image" src="/assets/icon.svg" alt="KM" width="42" height="42"><span>Keuangan<br><strong>Mandiri.</strong></span></div>
       <div class="side-title">WORKSPACE</div>
       <nav class="nav" id="sidebar-nav" aria-label="Navigasi utama">
         <button class="nav-item active" data-section="dashboard"><span class="nav-icon">▤</span>Ringkasan</button>
@@ -62,7 +66,7 @@
         </div>
       </header>
       <main id="content" class="content" aria-live="polite"></main>
-      <footer class="footer">KEUANGAN MANDIRI <span>●</span> VERCEL + NEON POSTGRESQL · V2.1</footer>
+      <footer class="footer">© 2026 Keuangan Mandiri · copyright byFx</footer>
     </div>
     <div id="mobile-drawer" class="mobile-drawer hidden">
       <div class="drawer-card">
