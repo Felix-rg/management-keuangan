@@ -391,12 +391,50 @@ async function loadPortfolio(){
    panel.querySelector('#holding-cost-preview').textContent='Total modal termasuk biaya: '+fmt(gross+fee)+'. Isi sesuai bukti transaksi; harga pasar hanya referensi.';
   }
   hf.addEventListener('input',updateHolding);hf.addEventListener('change',updateHolding);updateHolding();
+  let receiptKey=null, receiptBusy=false;
+  const receiptBox=document.createElement('section');
+  receiptBox.className='receipt-import';
+  receiptBox.innerHTML='<h2>Smart Import Bukti Transaksi</h2><p class="muted">Upload screenshot pembelian emas DANA/Treasury. Gambar diproses di browser; mesin OCR diunduh saat digunakan. Periksa hasil sebelum menyimpan.</p><label for="receipt-file">Pilih screenshot</label><input id="receipt-file" type="file" accept="image/png,image/jpeg,image/webp"><button type="button" class="btn primary" id="receipt-read">Baca bukti transaksi</button><p id="receipt-status" role="status"></p><details><summary>Teks hasil pembacaan / koreksi manual</summary><textarea id="receipt-text" rows="6" placeholder="Teks hasil OCR"></textarea><button type="button" class="btn ghost" id="receipt-parse">Isi formulir dari teks</button></details><div id="receipt-preview" aria-live="polite"></div>';
+  hf.before(receiptBox);
+  const status=receiptBox.querySelector('#receipt-status'), raw=receiptBox.querySelector('#receipt-text'), preview=receiptBox.querySelector('#receipt-preview');
+  let fileKey=null;
+  async function applyReceipt(){
+   const parsed=window.ReceiptImport.parse(raw.value);
+   preview.replaceChildren();
+   if(!parsed.symbol){status.textContent=parsed.warnings.join(' ');return;}
+   const asset=p.assets.find(a=>a.symbol===parsed.symbol&&a.kind==='gold');
+   const account=d().accounts.find(a=>/dana/i.test(a.name)&&!a.archived);
+   if(asset)hf.elements.asset_id.value=String(asset.id);
+   if(account)hf.elements.account_id.value=String(account.id);
+   else hf.elements.account_id.selectedIndex=-1;
+   hf.elements.purchase_mode.value='total';
+   hf.elements.quantity.value=parsed.quantity;
+   hf.elements.gross_idr.value=parsed.gross;
+   hf.elements.fee_idr.value='0';
+   hf.elements.trade_date.value=parsed.date;
+   hf.elements.affects_cash.checked=false;
+   receiptKey=parsed.receiptId?await window.ReceiptImport.hash('DANA:'+parsed.receiptId):fileKey;
+   updateHolding();
+   for(const value of ['Platform: '+parsed.platform,'Harga beli pada struk: '+(parsed.price?fmt(Number(parsed.price))+'/gram':'Belum terbaca'),...parsed.warnings, ...(!asset?['Aset XAU belum terdaftar; pilih atau daftarkan aset yang sesuai.']:[]), ...(!account?['Rekening DANA belum ditemukan; pilih rekening secara manual.']:[])]){
+    const row=document.createElement('p');row.textContent=value;preview.append(row);
+   }
+   if(!asset)hf.elements.asset_id.selectedIndex=-1;
+   status.textContent='Hasil tersedia. Cocokkan jumlah, modal, tanggal dan rekening dengan struk sebelum menyimpan.';
+  }
+  receiptBox.querySelector('#receipt-file').addEventListener('change',()=>{receiptKey=null;fileKey=null;raw.value='';preview.replaceChildren();status.textContent='Screenshot dipilih.';});
+  receiptBox.querySelector('#receipt-read').addEventListener('click',async()=>{
+   if(receiptBusy)return;const button=receiptBox.querySelector('#receipt-read');receiptBusy=true;button.disabled=true;
+   try{status.textContent='Menyiapkan OCR...';const result=await window.ReceiptImport.read(receiptBox.querySelector('#receipt-file').files[0],m=>{status.textContent=m;});if(!receiptBox.isConnected)return;raw.value=result.text;fileKey=result.fileKey;await applyReceipt();}
+   catch(e){status.textContent=e.message+' — Formulir manual tetap tersedia.';}finally{receiptBusy=false;button.disabled=false;}
+  });
+  receiptBox.querySelector('#receipt-parse').addEventListener('click',async()=>{if(!receiptBusy)try{await applyReceipt();}catch(e){status.textContent=e.message;}});
+
   for(const [id,path] of [['asset-form','/portfolio/assets'],['holding-form','/portfolio/holdings'],['quote-form','/portfolio/assets']]){
    const form=panel.querySelector('#'+id);
    const requestKey=crypto.randomUUID();
    form.addEventListener('submit',async e=>{
     e.preventDefault();const data=Object.fromEntries(new FormData(form));const btn=form.querySelector('button');btn.disabled=true;
-    try{if(id==='holding-form'){data.request_key=requestKey;data.affects_cash=form.elements.affects_cash.checked;delete data.purchase_mode;delete data.purchase_price;delete data.market_reference;}
+    try{if(id==='holding-form'){data.request_key=receiptKey||requestKey;data.affects_cash=form.elements.affects_cash.checked;delete data.purchase_mode;delete data.purchase_price;delete data.market_reference;}
      await api(id==='quote-form'?path+'/'+encodeURIComponent(data.asset_id)+'/quote':path,{method:id==='quote-form'?'PUT':'POST',body:JSON.stringify(data)});
      toast('Data tersimpan');if(panel.isConnected)await load();
     }catch(err){toast(err.message)}finally{btn.disabled=false;}
