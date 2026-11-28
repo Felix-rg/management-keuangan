@@ -1,10 +1,45 @@
 from decimal import Decimal
 from fastapi import Request
 from sqlalchemy import select
-from portfolio_models import Asset, AssetTrade, AssetQuote, PortfolioCashLink
+from portfolio_models import Asset, AssetTrade, AssetQuote, PortfolioCashLink, AssetQuoteHistory
 from portfolio_math import position
 
+def save_quote(db, quote):
+    # Serialize quote changes for the same asset and retain the previous observation.
+    asset = db.scalar(select(Asset).where(Asset.id == quote.asset_id).with_for_update())
+    if asset is None:
+        return False
+    old = db.get(AssetQuote, quote.asset_id, populate_existing=True)
+    def remember(q):
+        if db.get(AssetQuoteHistory, (q.asset_id, q.observed_at)) is None:
+            db.add(AssetQuoteHistory(asset_id=q.asset_id, observed_at=q.observed_at,
+                unit_price_idr=q.unit_price_idr, source=q.source))
+            db.flush()
+    if old is not None:
+        remember(old)
+        if old.observed_at >= quote.observed_at:
+            return False
+    remember(quote)
+    db.merge(quote)
+    return True
+
 def register(app, current_user, session_factory):
+    @app.get('/api/portfolio/assets/{asset_id}/history')
+    def quote_history(asset_id: int, request: Request):
+        current_user(request)
+        from fastapi import HTTPException
+        with session_factory()() as db:
+            if db.get(Asset, asset_id) is None:
+                raise HTTPException(404, 'Aset tidak ditemukan')
+            rows = db.scalars(select(AssetQuoteHistory).where(AssetQuoteHistory.asset_id == asset_id)
+                .order_by(AssetQuoteHistory.observed_at.desc()).limit(365)).all()
+            points = {q.observed_at: q for q in rows}
+            latest = db.get(AssetQuote, asset_id)
+            if latest is not None:
+                points[latest.observed_at] = latest
+            return {'history': [{'observed_at': t.isoformat()+'Z', 'unit_price_idr': str(q.unit_price_idr),
+                'source': q.source} for t,q in sorted(points.items())][-365:]}
+
     @app.get('/api/portfolio')
     def portfolio(request: Request):
         current_user(request)
@@ -66,7 +101,7 @@ def register(app, current_user, session_factory):
         with session_factory().begin() as db:
             if not db.get(Asset, asset_id):
                 raise HTTPException(404, 'Asset not found')
-            db.merge(AssetQuote(asset_id=asset_id, unit_price_idr=price, source='manual', observed_at=utcnow()))
+            save_quote(db, AssetQuote(asset_id=asset_id, unit_price_idr=price, source='manual', observed_at=utcnow()))
         return {'ok':True}
 
     @app.post('/api/portfolio/holdings')
@@ -148,8 +183,8 @@ def register(app, current_user, session_factory):
                 if not db.get(Asset,i): continue
                 old=db.get(AssetQuote,i)
                 if old and old.observed_at >= observed: continue
-                db.merge(AssetQuote(asset_id=i,unit_price_idr=price,source='CoinGecko',observed_at=observed))
-                count+=1
+                if save_quote(db, AssetQuote(asset_id=i,unit_price_idr=price,source='CoinGecko',observed_at=observed)):
+                    count+=1
         return {'updated':count}
 
 
@@ -183,8 +218,8 @@ def register(app, current_user, session_factory):
             for i in ids:
                 old=db.get(AssetQuote,i)
                 if old and old.observed_at>=observed: continue
-                db.merge(AssetQuote(asset_id=i,unit_price_idr=price,source='Antam LM buyback / gram',observed_at=observed))
-                count+=1
+                if save_quote(db, AssetQuote(asset_id=i,unit_price_idr=price,source='Antam LM buyback / gram',observed_at=observed)):
+                    count+=1
         return {'updated':count}
 
 
@@ -276,8 +311,8 @@ def register(app, current_user, session_factory):
             for i in ids:
                 old=db.get(AssetQuote,i)
                 if not db.get(Asset,i) or (old and old.observed_at>=observed): continue
-                db.merge(AssetQuote(asset_id=i,unit_price_idr=price,source=source,observed_at=observed))
-                count+=1
+                if save_quote(db, AssetQuote(asset_id=i,unit_price_idr=price,source=source,observed_at=observed)):
+                    count+=1
         return {'updated':count}
 
 
@@ -316,6 +351,7 @@ def register(app, current_user, session_factory):
                 if quote is not None:
                     db.delete(quote)
                     db.flush()
+                db.query(AssetQuoteHistory).filter(AssetQuoteHistory.asset_id == asset_id).delete(synchronize_session=False)
                 db.delete(asset)
         except IntegrityError:
             raise HTTPException(409, 'Aset masih digunakan')
