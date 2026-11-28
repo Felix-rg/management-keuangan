@@ -53,3 +53,14 @@ class AssetQuoteHistory(Base):
     unit_price_idr: Mapped[Decimal] = mapped_column(Numeric(28, 8))
     source: Mapped[str] = mapped_column(String(100))
     __table_args__ = (CheckConstraint('unit_price_idr > 0', name='ck_portfolio_history_positive'),)
+
+
+class AssetProviderValue(Base):
+    """Manual statement valuation, separate from market quotes and trade ledger."""
+    __tablename__ = 'portfolio_provider_values'
+    asset_id: Mapped[int] = mapped_column(ForeignKey('portfolio_assets.id', ondelete='CASCADE'), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(100))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(28, 12))
+    value_idr: Mapped[int] = mapped_column(BigInteger)
+    observed_at: Mapped[datetime] = mapped_column(DateTime)
+    __table_args__ = (CheckConstraint('quantity > 0 AND value_idr >= 0', name='ck_provider_value_positive'),)
