@@ -29,16 +29,27 @@
   if(!loader)loader=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';script.onload=()=>root.Tesseract?resolve(root.Tesseract):reject(Error('OCR tidak tersedia'));script.onerror=()=>reject(Error('Gagal memuat mesin OCR'));document.head.append(script);}).catch(e=>{loader=null;throw e;});
   return loader;
  }
- async function read(file,progress){
+ function deadline(promise,ms,message){
+  let timer;
+  return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(message)),ms);})]).finally(()=>clearTimeout(timer));
+ }
+ async function read(file,progress=()=>{}){
+  progress('Memeriksa screenshot...');
   if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>15*1024*1024)throw Error('Pilih PNG, JPG atau WebP maksimal 15 MB.');
-  const url=URL.createObjectURL(file);let worker;
+  const url=URL.createObjectURL(file);let worker,abandoned=false;
   try{
-   const image=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('Gambar tidak bisa dibaca'));img.src=url;});
+   const image=await deadline(new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('Gambar tidak bisa dibaca'));img.src=url;}),10000,'Gagal membuka gambar.');
    const scale=Math.min(1,1800/Math.max(image.width,image.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
-   const T=await library();
-   worker=await T.createWorker('eng',1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',langPath:'https://tessdata.projectnaptha.com/4.0.0',logger:m=>progress(m.status==='recognizing text'?'Membaca teks '+Math.round(m.progress*100)+'%':'Menyiapkan OCR...')});
-   const output=await worker.recognize(canvas);return {text:output.data.text,fileKey:await hash(await file.arrayBuffer())};
-  }finally{URL.revokeObjectURL(url);if(worker)await worker.terminate();}
+   progress('Mengunduh mesin OCR...');
+   const T=await deadline(library(),20000,'Unduhan OCR gagal atau terlalu lama. Coba ulang.');
+   progress('Menyiapkan worker OCR...');
+   const initialization=T.createWorker('eng',1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',langPath:'https://tessdata.projectnaptha.com/4.0.0',workerBlobURL:true,logger:m=>{if(!abandoned)progress(m.status==='recognizing text'?'Membaca teks '+Math.round(m.progress*100)+'%':'OCR: '+m.status+' '+Math.round((m.progress||0)*100)+'%');},errorHandler:e=>{if(!abandoned)progress('Worker OCR: '+String(e));}});
+   initialization.then(w=>{if(abandoned)void w.terminate();},()=>{});
+   worker=await deadline(initialization,45000,'Worker OCR tidak siap. Kemungkinan browser memblokir WebAssembly atau unduhan model.');
+   progress('Membaca teks screenshot...');
+   const output=await deadline(worker.recognize(canvas),45000,'Pembacaan terlalu lama. Coba screenshot yang lebih kecil.');
+   return {text:output.data.text,fileKey:await hash(await file.arrayBuffer())};
+  }finally{abandoned=true;URL.revokeObjectURL(url);if(worker)void worker.terminate().catch(()=>{});}
  }
  root.ReceiptImport={parse,read,hash};
  if(typeof module!=='undefined')module.exports={parse};
