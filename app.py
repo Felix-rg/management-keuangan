@@ -339,9 +339,9 @@ def bootstrap(request:Request, month:str|None=None):
             Transaction.tx_date>=first,Transaction.tx_date<stop,Transaction.kind.in_(['income','expense'])).group_by(Transaction.kind).all())
         inflows=dict(db.query(Transaction.account_id,func.coalesce(func.sum(case((Transaction.kind=='income',Transaction.amount),else_=-Transaction.amount)),0)).group_by(Transaction.account_id).all())
         incoming=dict(db.query(Transaction.to_account_id,func.coalesce(func.sum(Transaction.amount),0)).filter(Transaction.kind=='transfer').group_by(Transaction.to_account_id).all())
-        portfolio_debits=dict(db.query(AssetTrade.account_id,func.sum(AssetTrade.gross_idr+AssetTrade.fee_idr)).join(PortfolioCashLink,PortfolioCashLink.trade_id==AssetTrade.id).filter(AssetTrade.side=='buy').group_by(AssetTrade.account_id).all())
+        portfolio_debits=dict(db.query(AssetTrade.account_id,func.sum(case((AssetTrade.side=='buy',-AssetTrade.gross_idr-AssetTrade.fee_idr),else_=AssetTrade.gross_idr-AssetTrade.fee_idr))).join(PortfolioCashLink,PortfolioCashLink.trade_id==AssetTrade.id).group_by(AssetTrade.account_id).all())
         for account_id, amount in portfolio_debits.items():
-            inflows[account_id]=int(inflows.get(account_id,0))-int(amount)
+            inflows[account_id]=int(inflows.get(account_id,0))+int(amount)
         bycat=dict(db.query(Transaction.category_id,func.coalesce(func.sum(Transaction.amount),0)).filter(
             Transaction.tx_date>=first,Transaction.tx_date<stop,Transaction.kind=='expense').group_by(Transaction.category_id).all())
         budget=db.query(Budget).filter(Budget.month==m).all()
