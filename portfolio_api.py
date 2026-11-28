@@ -20,7 +20,7 @@ def register(app, current_user, session_factory):
                 quote = quotes.get(asset.id)
                 result = position(grouped.get(asset.id, []), quote.unit_price_idr if quote else None)
                 items.append(dict(result, id=asset.id, name=asset.name, symbol=asset.symbol,
-                    kind=asset.kind, quote_source=quote.source if quote else None,
+                    kind=asset.kind, unit_price_idr=str(quote.unit_price_idr) if quote else None, quote_source=quote.source if quote else None,
                     quote_at=quote.observed_at.isoformat() if quote else None))
             return {'assets':items, 'total_cost_idr':sum(x['cost_idr'] for x in items), 'known_market_value_idr':sum(x['market_value_idr'] or 0 for x in items), 'valuation_complete':all(x['market_value_idr'] is not None or Decimal(x['quantity']) == 0 for x in items)}
 
@@ -107,3 +107,43 @@ def register(app, current_user, session_factory):
                 return {'id':holding.id}
         except IntegrityError:
             raise HTTPException(409, 'Duplicate holding request')
+
+
+    @app.post('/api/portfolio/quotes/refresh')
+    def refresh_quotes(request: Request):
+        current_user(request, write=True)
+        import json
+        from urllib.request import Request as URLRequest, urlopen
+        from models import utcnow
+        from datetime import timedelta
+        mapping = {'BTC':'bitcoin','ETH':'ethereum','SOL':'solana'}
+        with session_factory()() as db:
+            assets = [(a.id, mapping[a.symbol]) for a in db.scalars(select(Asset)).all() if a.kind == 'crypto' and a.symbol in mapping]
+            now = utcnow()
+            assets = [(i,k) for i,k in assets if not (q:=db.get(AssetQuote,i)) or q.observed_at < now-timedelta(minutes=15)]
+        if not assets:
+            return {'updated':0,'message':'Tidak ada harga yang perlu diperbarui'}
+        ids = ','.join(sorted({k for _,k in assets}))
+        try:
+            url = 'https://api.coingecko.com/api/v3/simple/price?ids='+ids+'&vs_currencies=idr&include_last_updated_at=true'
+            with urlopen(URLRequest(url,headers={'Accept':'application/json','User-Agent':'KeuanganMandiri/3'}),timeout=5) as response:
+                payload = json.loads(response.read(65536),parse_float=Decimal)
+        except Exception:
+            from fastapi import HTTPException
+            raise HTTPException(503,'Sumber harga tidak tersedia. Harga sebelumnya tetap disimpan.')
+        from datetime import datetime, timezone
+        count = 0
+        with session_factory().begin() as db:
+            for i,k in assets:
+                try:
+                    item=payload[k]
+                    price=Decimal(str(item['idr'])).quantize(Decimal('0.00000001'))
+                    observed=datetime.fromtimestamp(int(item['last_updated_at']),timezone.utc).replace(tzinfo=None)
+                    if not price.is_finite() or not 0 < price < Decimal('1e20') or observed > utcnow()+timedelta(minutes=5): continue
+                except (KeyError,ValueError,TypeError,ArithmeticError,OverflowError): continue
+                if not db.get(Asset,i): continue
+                old=db.get(AssetQuote,i)
+                if old and old.observed_at >= observed: continue
+                db.merge(AssetQuote(asset_id=i,unit_price_idr=price,source='CoinGecko',observed_at=observed))
+                count+=1
+        return {'updated':count}
