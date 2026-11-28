@@ -145,3 +145,25 @@ def test_login_attempts_persisted():
     assert r.status_code==429,r.text
 
 
+
+
+def test_asset_management_and_price_history():
+    csrf=login()
+    h={'X-CSRF-Token':csrf}
+    r=client.post('/api/portfolio/assets',headers=h,json={'name':'History test','symbol':'HISTORYTEST','kind':'other'})
+    assert r.status_code==200,r.text
+    asset=r.json()['id']
+    path=f'/api/portfolio/assets/{asset}'
+    assert client.put(path,json={'name':'New name'}).status_code==403
+    assert client.put(path,headers=h,json={'name':'New name'}).status_code==200
+    for price in ('1000','1200'):
+        r=client.put(path+'/quote',headers=h,json={'unit_price_idr':price})
+        assert r.status_code==200,r.text
+    result=client.get(path+'/history')
+    assert result.status_code==200,result.text
+    from decimal import Decimal
+    assert [Decimal(x['unit_price_idr']) for x in result.json()['history']]==[Decimal(1000),Decimal(1200)]
+    assert client.delete(path,headers=h).status_code==200
+    assert client.get(path+'/history').status_code==404
+    held=next(x for x in client.get('/api/portfolio').json()['assets'] if x['symbol']=='TESTGOLD')
+    assert client.delete('/api/portfolio/assets/'+str(held['id']),headers=h).status_code==409
