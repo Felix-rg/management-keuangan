@@ -24,7 +24,7 @@ async function api(path, options={}) {
   return data;
 }
 function toast(message) { const t=$('#toast'); t.textContent=message;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),3700); }
-function showAuth(){ loadGeneration++;loadedMonth=null;st.csrf='';st.data=null;$('#mobile-drawer').classList.add('hidden');$('#auth-screen').classList.remove('hidden');$('#workspace').classList.add('hidden'); }
+function showAuth(){ valuationBasis='global';loadGeneration++;loadedMonth=null;st.csrf='';st.data=null;$('#mobile-drawer').classList.add('hidden');$('#auth-screen').classList.remove('hidden');$('#workspace').classList.add('hidden'); }
 function showWork(){ $('#auth-screen').classList.add('hidden');$('#workspace').classList.remove('hidden');$('#side-username').textContent=st.user; }
 async function enter(){
   showWork(); $('#month-picker').value=st.month;
@@ -86,26 +86,53 @@ function breakdown(){
 function metric(tag,val,detail,icon='',cls=''){
   return `<div class="metric ${cls}"><div class="metric-tag"><span class="circle">${icon}</span>${esc(tag)}</div><div class="metric-amount" title="${fmt(val)}">${fmt(val)}</div><div class="metric-detail">${esc(detail)}</div></div>`;
 }
+let valuationBasis='global';
+function portfolioTotals(p,basis=valuationBasis){
+ const rows=p.assets.map(a=>{
+  const qty=Number(a.quantity),v=a.provider_value;
+  const useProvider=basis==='provider'&&v?.valid&&Number(v.quantity)===qty;
+  const value=qty===0?0:useProvider?Number(v.value_idr):a.market_value_idr===null?null:Number(a.market_value_idr);
+  return {asset:a,value,cost:Number(a.cost_idr),pnl:value===null?null:value-Number(a.cost_idr),source:useProvider?v.provider+' (manual)':a.quote_source||'Harga global',provider:useProvider};
+ });
+ const known=rows.filter(r=>r.value!==null),cost=rows.reduce((n,r)=>n+r.cost,0),value=known.reduce((n,r)=>n+r.value,0),pricedCost=known.reduce((n,r)=>n+r.cost,0);
+ const pnl=value-pricedCost,liquid=Number(d().summary.balance);
+ const debtNet=d().debts.reduce((sum,x)=>sum+(x.kind==='receivable'?1:-1)*Math.max(0,Number(x.amount)-Number(x.paid||0)),0);
+ return {rows,cost,value,pnl,pricedCost,liquid,net:liquid+value+debtNet,realized:p.assets.reduce((n,a)=>n+Number(a.realized_idr||0),0),complete:known.length===rows.length,providerCount:rows.filter(r=>r.provider).length};
+}
+function valuationSummary(p){
+ const t=portfolioTotals(p);
+ const percent=t.pricedCost?((t.pnl/t.pricedCost)*100).toLocaleString('id-ID',{maximumFractionDigits:2}):null;
+ const signed=n=>(n>0?'+':'')+fmt(n);
+ const tone=n=>n<0?'amount-neg':n>0?'amount-pos':'amount-neutral';
+ return '<label class="valuation-basis-label">Basis valuasi<select data-valuation-basis><option value="global"'+(valuationBasis==='global'?' selected':'')+'>Harga pasar global</option><option value="provider"'+(valuationBasis==='provider'?' selected':'')+'>Laporan penyedia (jika tersedia)</option></select></label>'+
+ '<div class="dashboard-portfolio-metrics"><div class="dashboard-portfolio-net"><small>'+(t.complete?'Total nilai investasi saat ini':'Nilai investasi diketahui (parsial)')+'</small><strong>'+fmt(t.value)+'</strong><small>P/L belum terealisasi: '+signed(t.pnl)+(percent===null?'':' ('+esc(percent)+'%)')+(t.complete?'':' · aset dengan harga')+'</small></div>'+
+ '<div><small>Modal aset yang dimiliki</small><strong>'+fmt(t.cost)+'</strong></div><div><small>Saldo likuid / rekening</small><strong>'+fmt(t.liquid)+'</strong></div>'+
+ '<div><small>P/L belum terealisasi'+(t.complete?'':' (parsial)')+'</small><strong class="'+tone(t.pnl)+'">'+signed(t.pnl)+'</strong></div><div><small>P/L terealisasi</small><strong class="'+tone(t.realized)+'">'+signed(t.realized)+'</strong></div>'+
+ '<div class="dashboard-portfolio-pnl"><small>'+(t.complete?'Estimasi kekayaan bersih':'Kekayaan bersih parsial')+'</small><strong>'+fmt(t.net)+'</strong><small>Saldo rekening + nilai investasi + piutang − utang</small></div></div>'+
+ '<p class="muted">'+(valuationBasis==='provider'?'Laporan manual digunakan pada '+t.providerCount+' aset; aset lainnya memakai harga pasar tersimpan. Periksa tanggal laporan.':'Menggunakan harga pasar terakhir yang tersimpan.')+' Nilai investasi sudah mencakup P/L; tidak dikurangi lagi. '+(!t.complete?'Sebagian aset belum memiliki valuasi. ':'')+'Pastikan pembelian yang mengurangi saldo rekening tidak tercatat dua kali.</p>';
+}
+function bindValuation(container,callback){
+ const select=container.querySelector('[data-valuation-basis]');
+ if(select)select.onchange=()=>{valuationBasis=select.value==='provider'?'provider':'global';callback();};
+}
 async function loadDashboardPortfolio(){
  const panel=document.querySelector('#dashboard-portfolio');if(!panel)return;
  try{
   const p=await api('/portfolio');if(!panel.isConnected||st.section!=='dashboard')return;
-  const debtNet=d().debts.reduce((sum,x)=>sum+(x.kind==='receivable'?1:-1)*Math.max(0,Number(x.amount)-Number(x.paid||0)),0);
-  const net=Number(d().summary.balance)+Number(p.known_market_value_idr)+debtNet;
-  const pnl=Number(p.known_unrealized_idr);
-  const pricedCost=p.assets.filter(a=>a.market_value_idr!==null).reduce((sum,a)=>sum+Number(a.cost_idr),0);
-  const percent=pricedCost?((pnl/pricedCost)*100).toLocaleString('id-ID',{maximumFractionDigits:2}):null;
-  panel.innerHTML=panelTitle('Ringkasan portofolio','<button data-section="portfolio" class="link-button">Lihat detail →</button>')+
-   '<div class="dashboard-portfolio-metrics"><div class="dashboard-portfolio-net"><small>'+ (p.valuation_complete?'Estimasi kekayaan bersih':'Kekayaan bersih parsial')+'</small><strong>'+fmt(net)+'</strong></div><div><small>Total modal aset</small><strong>'+fmt(p.total_cost_idr)+'</strong></div><div><small>Nilai pasar diketahui</small><strong>'+fmt(p.known_market_value_idr)+'</strong></div><div class="dashboard-portfolio-pnl"><small>P/L pasar (aset dengan harga)</small><strong class="'+(pnl<0?'amount-neg':'amount-pos')+'">'+fmt(pnl)+(percent===null?'':' ('+esc(percent)+'%)')+'</strong></div></div>'+
-   (p.assets.length?p.assets.filter(a=>Number(a.quantity)>0).map(a=>'<div class="dashboard-portfolio-row"><div><b>'+esc(a.name)+'</b><small>'+esc(a.quantity)+(a.kind==='gold'?' gram':' unit')+'</small></div><div><b>'+(a.market_value_idr===null?'Belum dinilai':fmt(a.market_value_idr))+'</b><small class="'+(Number(a.unrealized_idr)<0?'amount-neg':'amount-pos')+'">'+(a.unrealized_idr===null?'P/L belum tersedia':'P/L '+fmt(a.unrealized_idr))+'</small>'+(a.provider_value?.valid?'<small>'+esc(a.provider_value.provider)+' (manual): '+fmt(a.provider_value.value_idr)+' · P/L '+fmt(a.provider_value.unrealized_idr)+'</small>':'')+'</div></div>').join('')||'<p class="muted">Belum ada kepemilikan aset.</p>':'<p class="muted">Belum ada aset.</p>')+
-   '<p class="muted">Harga terakhir tersimpan; nilai penyedia manual ditampilkan terpisah dan tidak dijumlahkan dua kali.</p>';
+  function paint(){
+   const t=portfolioTotals(p);
+   panel.innerHTML=panelTitle('Ringkasan portofolio','<button data-section="portfolio" class="link-button">Lihat detail →</button>')+valuationSummary(p)+
+    (t.rows.filter(r=>Number(r.asset.quantity)>0).map(r=>'<div class="dashboard-portfolio-row"><div><b>'+esc(r.asset.name)+'</b><small>'+esc(r.asset.quantity)+(r.asset.kind==='gold'?' gram':' unit')+'</small><small>Modal '+fmt(r.cost)+'</small></div><div><b>'+(r.value===null?'Belum dinilai':fmt(r.value))+'</b><small class="'+(r.pnl===null?'amount-neutral':r.pnl<0?'amount-neg':'amount-pos')+'">'+(r.pnl===null?'P/L belum tersedia':'P/L '+fmt(r.pnl))+'</small><small>'+esc(r.source)+'</small>'+(r.provider?'<small>Laporan '+esc(new Date(r.asset.provider_value.observed_at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'}))+'</small>':'')+'</div></div>').join('')||'<p class="muted">Belum ada kepemilikan aset.</p>');
+   bindValuation(panel,paint);
+  }
+  paint();
  }catch(e){if(panel.isConnected){panel.innerHTML=panelTitle('Ringkasan portofolio','<button data-section="portfolio" class="link-button">Lihat detail →</button>')+'<p class="muted">'+esc(e.message)+'</p>';}}
 }
 function dashboard(){
   const x=d(),s=x.summary,net=s.income-s.expense;
   const top=titleBlock('Uangmu, lebih terarah.',`Ringkasan kondisi keuangan ${monthLong(st.month)}.`, 'DASHBOARD / OVERVIEW',addBtn('transaction','Catat transaksi'));
   const accountsOpen=x.accounts.filter(a=>!a.archived);
-  return top+`<div class="metrics">${metric('Total Saldo',s.balance,`${accountsOpen.length} akun tersambung`,'▣','dark')}${metric('Pemasukan',s.income,'Total masuk bulan ini','↗')}${metric('Pengeluaran',s.expense,'Total keluar bulan ini','↘')}${metric('Arus Kas Bersih',net,net>=0?'Pemasukan melebihi pengeluaran':'Pengeluaran melebihi pemasukan','⇌')}</div>
+  return top+`<div class="metrics">${metric('Saldo likuid',s.balance,`${accountsOpen.length} akun tersambung`,'▣','dark')}${metric('Pemasukan',s.income,'Total masuk bulan ini','↗')}${metric('Pengeluaran',s.expense,'Total keluar bulan ini','↘')}${metric('Arus Kas Bersih',net,net>=0?'Pemasukan melebihi pengeluaran':'Pengeluaran melebihi pemasukan','⇌')}</div>
   <section class="panel dashboard-portfolio" id="dashboard-portfolio"><h2>Ringkasan portofolio</h2><p class="muted">Memuat ringkasan aset...</p></section>
   <div class="grid-2"><section class="panel">${panelTitle('Arus kas 6 bulan','<span class="subtle">Pemasukan vs pengeluaran</span>')}${chart()}</section><section class="panel">${panelTitle('Pengeluaran terbesar')}${breakdown()}</section></div>
   <div class="grid-2"><section class="panel">${panelTitle('Transaksi terbaru',`<button data-section="transactions" class="link-button">Lihat semua →</button>`)}${tableTransactions(x.transactions.slice(0,6),false)}</section><section class="panel">${panelTitle('Akun & saldo',`<button data-section="accounts" class="link-button">Kelola →</button>`)}${accountsOpen.length?accountsOpen.map(a=>`<div class="summary-strip"><span>${esc(a.name)}<small class="muted"> · ${esc(kindTitle(a.kind))}</small></span><b>${fmt(a.balance)}</b></div>`).join(''):empty('Belum ada akun')}</section></div>`;
@@ -314,13 +341,14 @@ async function loadPortfolio(){
   let p=await api('/portfolio');
   // Render stored prices first; external refresh is non-blocking.
   if(!panel.isConnected)return;
-  const debtNet=d().debts.reduce((sum,x)=>sum+(x.kind==='receivable'?1:-1)*Math.max(0,Number(x.amount)-Number(x.paid||0)),0);
-  const netWorth=Number(d().summary.balance)+Number(p.known_market_value_idr)+debtNet;
-  panel.innerHTML='<div class="portfolio-metrics"><div class="portfolio-metric"><small>'+ (p.valuation_complete?'Estimasi kekayaan bersih':'Kekayaan bersih parsial')+'</small><strong>'+fmt(netWorth)+'</strong></div><div class="portfolio-metric"><small>Total modal</small><strong>'+fmt(p.total_cost_idr)+'</strong></div><div class="portfolio-metric"><small>Nilai pasar diketahui</small><strong>'+fmt(p.known_market_value_idr)+'</strong></div></div><p>Profit/loss aset dengan harga: <b>'+fmt(p.known_unrealized_idr)+'</b></p><div class="portfolio-actions"><button id="refresh-quotes" class="btn primary">Perbarui harga pasar</button><button id="refresh-gold" class="btn primary">Perbarui Antam</button><button id="refresh-spot" class="btn primary">Perbarui emas spot</button></div><p class="muted">BTC, ETH, SOL dan ANTAM mendukung pembaruan harga. XAU adalah emas spot 24K per gram, sumber <a href="https://goldapi.dev/" target="_blank" rel="noopener noreferrer">goldapi.dev</a>, bukan buyback Antam. Aset lainnya menggunakan harga manual.</p><p class="muted">Saldo + nilai aset diketahui + piutang tersisa - utang tersisa. Hindari penghitungan modal dua kali.</p>'+(!p.valuation_complete?'<div class="info-box warning-box">Sebagian harga belum tersedia; total belum lengkap.</div>':'')+'<h2>Kepemilikan aset</h2>'+
+  panel.innerHTML='<div id="portfolio-valuation-summary">'+valuationSummary(p)+'</div><p class="muted">Kartu aset di bawah menampilkan harga pasar global; laporan penyedia tersedia terpisah.</p>'+'<div class="portfolio-actions"><button id="refresh-quotes" class="btn primary">Perbarui harga pasar</button><button id="refresh-gold" class="btn primary">Perbarui Antam</button><button id="refresh-spot" class="btn primary">Perbarui emas spot</button></div><p class="muted">BTC, ETH, SOL dan ANTAM mendukung pembaruan harga. XAU adalah emas spot 24K per gram, sumber <a href="https://goldapi.dev/" target="_blank" rel="noopener noreferrer">goldapi.dev</a>, bukan buyback Antam. Aset lainnya menggunakan harga manual.</p><p class="muted">Saldo + nilai aset diketahui + piutang tersisa - utang tersisa. Hindari penghitungan modal dua kali.</p>'+(!p.valuation_complete?'<div class="info-box warning-box">Sebagian harga belum tersedia; total belum lengkap.</div>':'')+'<h2>Kepemilikan aset</h2>'+
   p.assets.map(a=>'<div class="summary-strip"><div><b>'+esc(a.name)+'</b><p>'+esc(a.quantity)+(a.kind==='gold'?' gram':' unit')+' · Modal '+fmt(a.cost_idr)+'</p><p>Harga beli rata-rata (termasuk biaya): '+(a.average_cost_idr==null?'—':fmt(Math.round(Number(a.average_cost_idr))))+'</p><p>Harga: '+(a.unit_price_idr===null?'Belum tersedia':fmt(Math.round(Number(a.unit_price_idr))))+' · '+esc(a.quote_source||'')+' '+esc(a.quote_at?new Date(a.quote_at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB':'')+(a.quote_stale?' · Harga lama':'')+'</p></div><div>'+ (a.market_value_idr===null?'Belum dinilai':fmt(a.market_value_idr))+'<p>P/L: '+(a.unrealized_idr===null?'—':fmt(a.unrealized_idr))+(a.return_pct===null?'':' ('+esc(String(a.return_pct))+'%)')+'</p></div></div>').join('')+
   '<h2>Daftarkan aset</h2><form id="asset-form"><label>Katalog aset<select id="asset-preset"><option value="">Isi manual</option><option value="XAU">Emas Spot 24K</option><option value="ANTAM">Emas Antam</option></select></label><label>Nama<input name="name" required maxlength="120"></label><label>Simbol<input name="symbol" required maxlength="60"></label><label>Jenis<select name="kind"><option value="gold">Emas</option><option value="stock">Saham</option><option value="crypto">Crypto</option><option value="fund">Reksa dana</option><option value="other">Lainnya</option></select></label><button class="btn primary">Simpan aset</button></form>'+
   '<h2>Catat kepemilikan</h2><form id="holding-form"><label>Aset<select name="asset_id" required>'+p.assets.map(a=>'<option value="'+Number(a.id)+'">'+esc(a.name)+'</option>').join('')+'</select></label><label>Rekening referensi<select name="account_id" required>'+d().accounts.map(a=>'<option value="'+Number(a.id)+'">'+esc(a.name)+'</option>').join('')+'</select></label><label>Jumlah unit<input name="quantity" type="number" min="0.000000000001" step="any" required></label><label>Metode pencatatan<select name="purchase_mode"><option value="total">Total pembelian aktual</option><option value="unit">Harga beli per unit</option></select></label><label>Harga pasar terakhir<input name="market_reference" readonly></label><label>Harga beli per unit (IDR)<input name="purchase_price" type="number" min="0.00000001" step="any" inputmode="decimal"></label><label>Total pembelian sebelum biaya<input name="gross_idr" type="number" min="1" step="1" required></label><label>Biaya transaksi tambahan (IDR)<input name="fee_idr" type="number" min="0" step="1" value="0" required></label><p id="holding-cost-preview" class="muted"></p><label>Tanggal<input name="trade_date" type="date" value="'+jakarta()+'" required></label><label><input type="checkbox" name="affects_cash"> Kurangi saldo rekening (hanya jika belum pernah dicatat)</label><button class="btn primary">Simpan kepemilikan</button></form>'+
   '<h2>Harga manual</h2><form id="quote-form"><label>Aset<select name="asset_id" required>'+p.assets.map(a=>'<option value="'+Number(a.id)+'">'+esc(a.name)+'</option>').join('')+'</select></label><label>Harga per unit (IDR)<input name="unit_price_idr" type="number" min="0.00000001" step="any" required></label><button class="btn primary">Simpan harga</button></form>';
+  const valuationContainer=panel.querySelector('#portfolio-valuation-summary');
+  function paintValuation(){valuationContainer.innerHTML=valuationSummary(p);bindValuation(valuationContainer,paintValuation);}
+  bindValuation(valuationContainer,paintValuation);
   const liveStatus=document.createElement('p');liveStatus.className='muted';liveStatus.textContent='Emas spot diperiksa setiap 60 detik selama halaman aktif.';panel.querySelector('#refresh-spot').parentElement.after(liveStatus);
   const cards=panel.querySelectorAll('.summary-strip');
   p.assets.forEach((a,i)=>{
@@ -417,11 +445,7 @@ async function loadPortfolio(){
     if(!panel.isConnected)return;
     liveStatus.textContent='GoldAPI diperiksa '+new Date().toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB · '+(result.updated?'Harga baru diterima':'Harga sumber belum berubah');
     p=fresh;
-    const metrics=panel.querySelectorAll('.portfolio-metric strong');
-    metrics[0].textContent=fmt(Number(d().summary.balance)+Number(p.known_market_value_idr)+debtNet);
-    metrics[0].parentElement.querySelector('small').textContent=p.valuation_complete?'Estimasi kekayaan bersih':'Kekayaan bersih parsial';
-    metrics[1].textContent=fmt(p.total_cost_idr);metrics[2].textContent=fmt(p.known_market_value_idr);
-    const profit=panel.querySelector('.portfolio-metrics + p b');if(profit)profit.textContent=fmt(p.known_unrealized_idr);
+    paintValuation();
     for(const [i,a] of p.assets.entries()){
      const card=cards[i];if(!card||a.kind!=='gold'||a.symbol!=='XAU')continue;
      const priceLine=card.children[0]?.querySelectorAll('p')[2];
