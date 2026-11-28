@@ -199,7 +199,8 @@ def register(app, current_user, session_factory):
     @app.post('/api/portfolio/quotes/spot/refresh')
     def refresh_spot(request: Request):
         current_user(request, write=True)
-        import os, json
+        import os, json, logging
+        from urllib.error import HTTPError, URLError
         from urllib.request import urlopen, Request as URLRequest
         from datetime import datetime, timezone, timedelta
         from models import utcnow
@@ -207,10 +208,10 @@ def register(app, current_user, session_factory):
         with session_factory()() as db:
             ids=[a.id for a in db.scalars(select(Asset)).all() if a.kind=='gold' and a.symbol=='XAU' and (not (q:=db.get(AssetQuote,a.id)) or q.observed_at < utcnow()-timedelta(minutes=15))]
         if not ids: return {'updated':0}
-        key=os.environ.get('GOLDAPI_DEV_KEY')
+        key=os.environ.get('GOLDAPI_DEV_KEY','').strip()
         if not key: raise HTTPException(503,'API emas spot belum dikonfigurasi.')
         try:
-            with urlopen(URLRequest('https://goldapi.dev/api/v1/price/XAU/IDR',headers={'X-API-Key':key,'Accept':'application/json'}),timeout=6) as response:
+            with urlopen(URLRequest('https://goldapi.dev/api/v1/price/XAU/IDR/24',headers={'X-API-Key':key,'Accept':'application/json'}),timeout=6) as response:
                 data=json.loads(response.read(65536),parse_float=Decimal)
             if data['symbol']!='XAU' or data['currency']!='IDR' or data['karat']!=24: raise ValueError()
             price=Decimal(str(data['gram'])).quantize(Decimal('0.00000001'))
@@ -218,8 +219,30 @@ def register(app, current_user, session_factory):
             if stamp.tzinfo is None: raise ValueError()
             observed=stamp.astimezone(timezone.utc).replace(tzinfo=None)
             if not price.is_finite() or not 100000<=price<=100000000 or observed>utcnow()+timedelta(minutes=5): raise ValueError()
-        except Exception:
-            raise HTTPException(503,'API emas spot tidak tersedia. Harga sebelumnya dipertahankan.')
+        except HTTPError as exc:
+            try:
+                code=json.loads(exc.read(8192)).get('error')
+            except Exception:
+                code=None
+            messages={
+                'invalid_api_key':'API key GoldAPI tidak valid.',
+                'api_key_required':'GoldAPI tidak menerima API key.',
+                'email_not_verified':'Email akun GoldAPI belum diverifikasi.',
+                'key_disabled':'API key GoldAPI dinonaktifkan.',
+                'account_suspended':'Akun GoldAPI ditangguhkan.',
+                'unknown_currency_or_unavailable':'Harga emas IDR tidak tersedia.',
+                'rate_limit_exceeded':'Kuota GoldAPI habis. Coba lagi nanti.',
+                'prices_unavailable':'Harga GoldAPI sedang tidak tersedia.',
+                'not_found':'Endpoint GoldAPI tidak ditemukan.',
+            }
+            logging.getLogger(__name__).warning('GoldAPI HTTP %s',exc.code)
+            raise HTTPException(503,messages.get(code,f'GoldAPI HTTP {exc.code}.')+' Harga lama dipertahankan.') from None
+        except (URLError, TimeoutError, OSError):
+            logging.getLogger(__name__).warning('GoldAPI connection failed')
+            raise HTTPException(503,'Koneksi ke GoldAPI gagal. Harga lama dipertahankan.') from None
+        except (ValueError, TypeError, KeyError, ArithmeticError, AttributeError):
+            logging.getLogger(__name__).warning('GoldAPI invalid quote response')
+            raise HTTPException(503,'Respons harga GoldAPI tidak valid. Harga lama dipertahankan.') from None
         count=0
         with session_factory().begin() as db:
             for i in ids:
