@@ -105,7 +105,7 @@ def test_vercel_runtime_when_public_not_in_function_bundle():
     from pathlib import Path
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(__file__).resolve().parents[1]
-        for filename in ('app.py', 'database.py', 'models.py'):
+        for filename in ('app.py', 'database.py', 'models.py', 'portfolio_api.py', 'portfolio_models.py', 'portfolio_math.py'):
             shutil.copy(source / filename, Path(tmp) / filename)
         code = """from app import app
 from fastapi.testclient import TestClient
