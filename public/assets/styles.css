@@ -78,3 +78,5 @@
 .dashboard-portfolio-net small:last-child{opacity:1;font-weight:500;overflow-wrap:anywhere}
 #portfolio-valuation-summary{min-width:0;max-width:100%;margin-bottom:12px}
 @media(max-width:680px){.valuation-basis-label select{font-size:16px}.dashboard-portfolio-metrics>div{min-width:0}.dashboard-portfolio-metrics small{overflow-wrap:anywhere}}
+
+.km-brand-image{object-fit:cover;border-radius:12px;padding:0;background:transparent;flex-shrink:0}.auth-foot,.footer{text-align:center;letter-spacing:.02em}@media(max-width:680px){.footer{display:block;padding-bottom:calc(90px + env(safe-area-inset-bottom));font-size:11px}}
