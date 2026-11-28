@@ -194,3 +194,37 @@ def register(app, current_user, session_factory):
         with session_factory()() as db:
             trades=db.scalars(select(AssetTrade).order_by(AssetTrade.trade_date.desc(),AssetTrade.id.desc())).all()
             return {'holdings':[{'id':t.id,'asset_id':t.asset_id,'account_id':t.account_id,'trade_date':t.trade_date.isoformat(),'quantity':str(t.quantity),'gross_idr':t.gross_idr,'affects_cash':bool(db.get(PortfolioCashLink,t.id))} for t in trades]}
+
+
+    @app.post('/api/portfolio/quotes/spot/refresh')
+    def refresh_spot(request: Request):
+        current_user(request, write=True)
+        import os, json
+        from urllib.request import urlopen, Request as URLRequest
+        from datetime import datetime, timezone, timedelta
+        from models import utcnow
+        from fastapi import HTTPException
+        with session_factory()() as db:
+            ids=[a.id for a in db.scalars(select(Asset)).all() if a.kind=='gold' and a.symbol=='XAU' and (not (q:=db.get(AssetQuote,a.id)) or q.observed_at < utcnow()-timedelta(minutes=15))]
+        if not ids: return {'updated':0}
+        key=os.environ.get('GOLDAPI_DEV_KEY')
+        if not key: raise HTTPException(503,'API emas spot belum dikonfigurasi.')
+        try:
+            with urlopen(URLRequest('https://goldapi.dev/api/v1/price/XAU/IDR',headers={'X-API-Key':key,'Accept':'application/json'}),timeout=6) as response:
+                data=json.loads(response.read(65536),parse_float=Decimal)
+            if data['symbol']!='XAU' or data['currency']!='IDR' or data['karat']!=24: raise ValueError()
+            price=Decimal(str(data['gram'])).quantize(Decimal('0.00000001'))
+            stamp=datetime.fromisoformat(data['updatedAt'].replace('Z','+00:00'))
+            if stamp.tzinfo is None: raise ValueError()
+            observed=stamp.astimezone(timezone.utc).replace(tzinfo=None)
+            if not price.is_finite() or not 100000<=price<=100000000 or observed>utcnow()+timedelta(minutes=5): raise ValueError()
+        except Exception:
+            raise HTTPException(503,'API emas spot tidak tersedia. Harga sebelumnya dipertahankan.')
+        count=0
+        with session_factory().begin() as db:
+            for i in ids:
+                old=db.get(AssetQuote,i)
+                if not db.get(Asset,i) or (old and old.observed_at>=observed): continue
+                db.merge(AssetQuote(asset_id=i,unit_price_idr=price,source='goldapi.dev spot 24K / gram',observed_at=observed))
+                count+=1
+        return {'updated':count}
