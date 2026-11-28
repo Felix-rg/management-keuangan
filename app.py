@@ -558,7 +558,7 @@ def process_recurring(request:Request):
 def backup(request:Request):
     current_user(request)
     Session=session_factory()
-    tables=[Account,Category,Transaction,Budget,Goal,GoalDeposit,Debt,DebtPayment,Recurring,Asset,AssetTrade,AssetQuote,PortfolioCashLink,AssetQuoteHistory]
+    tables=[Account,Category,Transaction,Budget,Goal,GoalDeposit,Debt,DebtPayment,Recurring,Asset,AssetTrade,AssetQuote,PortfolioCashLink,AssetQuoteHistory,AssetProviderValue,WealthMission,WealthSnapshot]
     with Session() as db:
         content={'format':'keuangan-mandiri-neon-v1','generated_at':datetime.now(timezone.utc).isoformat(),
                  'tables':{m.__tablename__:[row(x) for x in db.query(m).all()] for m in tables}}
@@ -570,3 +570,82 @@ def backup(request:Request):
 from portfolio_models import Asset, AssetTrade, AssetQuote, PortfolioCashLink, AssetQuoteHistory
 from portfolio_api import register as register_portfolio
 register_portfolio(app, current_user, session_factory)
+
+# Wealth reporting is read-only except for explicit mission/snapshot saves.
+from portfolio_models import WealthMission, WealthSnapshot, AssetProviderValue
+from portfolio_math import position
+from decimal import Decimal
+
+def wealth_current(db, now):
+    liquid=int(db.query(func.coalesce(func.sum(Account.opening_balance),0)).scalar())
+    liquid+=int(db.query(func.coalesce(func.sum(case((Transaction.kind=='income',Transaction.amount),(Transaction.kind=='expense',-Transaction.amount),else_=0)),0)).filter(Transaction.tx_date<=now).scalar())
+    liquid+=int(db.query(func.coalesce(func.sum(case((AssetTrade.side=='buy',-AssetTrade.gross_idr-AssetTrade.fee_idr),else_=AssetTrade.gross_idr-AssetTrade.fee_idr)),0)).join(PortfolioCashLink,PortfolioCashLink.trade_id==AssetTrade.id).filter(AssetTrade.trade_date<=now).scalar())
+    paid=dict(db.query(DebtPayment.debt_id,func.sum(DebtPayment.amount)).filter(DebtPayment.paid_date<=now).group_by(DebtPayment.debt_id).all())
+    debts=db.query(Debt).all()
+    debt_net=sum((1 if x.kind=='receivable' else -1)*max(0,x.amount-int(paid.get(x.id,0))) for x in debts)
+    trades={}
+    for t in db.query(AssetTrade).filter(AssetTrade.trade_date<=now).order_by(AssetTrade.trade_date,AssetTrade.id).all():
+        trades.setdefault(t.asset_id,[]).append(t)
+    quotes={q.asset_id:q for q in db.query(AssetQuote).all()}
+    assets=0; missing=0; stale=0; unlinked=0
+    linked={x[0] for x in db.query(PortfolioCashLink.trade_id).all()}
+    for aid,items in trades.items():
+        q=quotes.get(aid)
+        p=position(items,q.unit_price_idr if q else None)
+        if any(t.id not in linked for t in items):unlinked+=1
+        if Decimal(p['quantity'])==0:continue
+        if p['market_value_idr'] is None:missing+=1
+        else:
+            assets+=p['market_value_idr']
+            if q.observed_at < datetime.now(timezone.utc).replace(tzinfo=None)-timedelta(days=1):stale+=1
+    return dict(liquid_idr=liquid,asset_value_idr=assets,debt_net_idr=debt_net,
+                net_worth_idr=liquid+assets+debt_net,missing_quotes=missing,stale_quotes=stale,unlinked_assets=unlinked)
+
+@app.get('/api/wealth')
+def wealth_report(request:Request):
+    current_user(request)
+    now=today();stop=now.replace(day=1);first=add_months(stop,-6)
+    from sqlalchemy import extract
+    with session_factory()() as db:
+        current=wealth_current(db,now)
+        mission=db.get(WealthMission,1)
+        snapshots=db.query(WealthSnapshot).order_by(WealthSnapshot.snapshot_date.desc()).limit(366).all()
+        y=extract('year',Transaction.tx_date);m=extract('month',Transaction.tx_date)
+        rows=db.query(y,m,Transaction.kind,Category.name,func.sum(Transaction.amount),func.count(Transaction.id)).outerjoin(Category,Category.id==Transaction.category_id).filter(Transaction.tx_date>=first,Transaction.tx_date<stop,Transaction.kind.in_(['income','expense'])).group_by(y,m,Transaction.kind,Category.name).all()
+        months={}
+        for i in range(6):
+            key=add_months(first,i).strftime('%Y-%m')
+            months[key]=dict(month=key,income=0,expense=0,salary=0,business=0,other_income=0,income_count=0,expense_count=0)
+        for year,month,kind,name,total,count in rows:
+            item=months[f'{int(year):04d}-{int(month):02d}']
+            item[kind]+=int(total);item[kind+'_count']+=int(count)
+            if kind=='income':
+                bucket='salary' if name=='Gaji' else 'business' if name=='Usaha' else 'other_income'
+                item[bucket]+=int(total)
+        return dict(current=current,mission=row(mission) if mission else None,snapshots=[row(x) for x in reversed(snapshots)],months=list(months.values()),as_of=now.isoformat())
+
+@app.put('/api/wealth/mission')
+async def wealth_mission(request:Request):
+    current_user(request,write=True)
+    data=await request.json()
+    if not isinstance(data,dict):fail('Format tidak valid.')
+    target=integer(data,'target_idr');monthly=integer(data,'monthly_savings_idr',allow_zero=True)
+    from starlette.concurrency import run_in_threadpool
+    def save():
+        with session_factory().begin() as db:
+            db.merge(WealthMission(id=1,target_idr=target,monthly_savings_idr=monthly))
+        return {'ok':True}
+    return await run_in_threadpool(save)
+
+@app.post('/api/wealth/snapshot')
+def wealth_snapshot(request:Request):
+    current_user(request,write=True)
+    now=today()
+    with session_factory().begin() as db:
+        current=wealth_current(db,now)
+        if current['missing_quotes'] or current['stale_quotes']:
+            fail('Lengkapi dan perbarui harga aset sebelum menyimpan snapshot.')
+        values={k:current[k] for k in ('liquid_idr','asset_value_idr','debt_net_idr','net_worth_idr')}
+        from models import utcnow
+        db.merge(WealthSnapshot(snapshot_date=now,observed_at=utcnow(),**values))
+    return {'ok':True}
