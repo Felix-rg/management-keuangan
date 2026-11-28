@@ -23,3 +23,5 @@
 #portfolio-panel .summary-strip{align-items:flex-start;overflow-wrap:anywhere}
 #portfolio-panel .summary-strip>div{min-width:0}
 @media(max-width:680px){.portfolio-metrics{grid-template-columns:1fr 1fr}.portfolio-metric:first-child{grid-column:1/-1}#portfolio-panel form{grid-template-columns:1fr}.portfolio-actions .btn{flex:1;min-height:44px}}
+
+#portfolio-panel .summary-strip{flex-wrap:wrap;gap:12px}.price-history{flex:1 0 100%;min-width:0;padding:12px;border:1px solid #e2e8f0;border-radius:12px;color:#24856e}.price-history svg{display:block;width:100%;max-height:220px}.price-history p{color:#45556a}#portfolio-panel .summary-strip .portfolio-actions{flex:1 0 100%}#portfolio-panel .summary-strip .btn{min-height:44px}@media(max-width:680px){#portfolio-panel .summary-strip{display:flex;flex-direction:column}#portfolio-panel .summary-strip>div,.price-history{width:100%}.price-history{box-sizing:border-box}}
