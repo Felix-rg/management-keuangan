@@ -300,7 +300,29 @@ async function loadPortfolio(){
    const del=document.createElement('button');del.className='btn ghost';del.textContent='Hapus aset';
    edit.onclick=async()=>{const name=prompt('Nama aset',a.name);if(name===null||!name.trim())return;edit.disabled=true;try{await api('/portfolio/assets/'+a.id,{method:'PUT',body:JSON.stringify({name})});await loadPortfolio();}catch(e){toast(e.message);}finally{edit.disabled=false;}};
    del.onclick=async()=>{if(!confirm('Hapus aset '+a.name+'? Aset dengan transaksi tidak dapat dihapus.'))return;del.disabled=true;try{await api('/portfolio/assets/'+a.id,{method:'DELETE'});await loadPortfolio();}catch(e){toast(e.message);}finally{del.disabled=false;}};
-   actions.append(edit,del);card.append(actions);
+   const history=document.createElement('button');history.className='btn ghost';history.textContent='Grafik harga';
+   history.onclick=async()=>{
+    history.disabled=true;
+    try{
+     const result=await api('/portfolio/assets/'+a.id+'/history');
+     let chart=card.querySelector('.price-history');
+     if(!chart){chart=document.createElement('section');chart.className='price-history';card.append(chart);}
+     chart.replaceChildren();
+     const points=result.history.filter(q=>Number.isFinite(Number(q.unit_price_idr)));
+     if(!points.length){chart.textContent='Belum ada riwayat harga.';return;}
+     const prices=points.map(q=>Number(q.unit_price_idr)),lo=Math.min(...prices),hi=Math.max(...prices);
+     const times=points.map(q=>Date.parse(q.observed_at)),start=times[0],end=times[times.length-1];
+     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+     svg.setAttribute('viewBox','0 0 320 125');svg.setAttribute('role','img');svg.setAttribute('aria-label','Grafik riwayat harga '+a.name);
+     const coords=prices.map((v,i)=>[12+(end>start?(times[i]-start)/(end-start):0.5)*296,110-(hi>lo?(v-lo)/(hi-lo):0.5)*95]);
+     const line=document.createElementNS(ns,'polyline');line.setAttribute('points',coords.map(p=>p.join(',')).join(' '));line.setAttribute('fill','none');line.setAttribute('stroke','currentColor');line.setAttribute('stroke-width','2');svg.append(line);
+     for(const p of [coords[0],coords[coords.length-1]]){const c=document.createElementNS(ns,'circle');c.setAttribute('cx',p[0]);c.setAttribute('cy',p[1]);c.setAttribute('r','3');c.setAttribute('fill','currentColor');svg.append(c);}
+     const label=document.createElement('p');label.textContent='Terendah '+fmt(lo)+' · Tertinggi '+fmt(hi)+' · '+points.length+' catatan';
+     const dates=document.createElement('p');dates.textContent=new Date(start).toLocaleDateString('id-ID',{timeZone:'Asia/Jakarta'})+' – '+new Date(end).toLocaleDateString('id-ID',{timeZone:'Asia/Jakarta'});
+     chart.append(label,svg,dates);
+    }catch(e){toast(e.message);}finally{history.disabled=false;}
+   };
+   actions.append(edit,del,history);card.append(actions);
   });
   if(spotNotice)toast(spotNotice);
   panel.querySelector('#asset-preset').addEventListener('change',e=>{const f=panel.querySelector('#asset-form');const v=e.target.value;if(v){f.elements.name.value=v==='XAU'?'Emas Spot 24K':'Emas Antam';f.elements.symbol.value=v;f.elements.kind.value='gold';}});
