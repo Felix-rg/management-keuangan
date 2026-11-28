@@ -274,13 +274,15 @@ function portfolioPage(){
  return titleBlock('Portofolio','Pantau kepemilikan aset yang dicatat manual.','INVESTASI')+'<section class="panel" id="portfolio-panel">Memuat portofolio...</section>';
 }
 let portfolioSpotAttempt=0;
+let portfolioLiveBusy=false;
+let portfolioLiveTimer=null;
 async function loadPortfolio(){
  const panel=document.querySelector('#portfolio-panel');
  if(!panel)return;
  try{
   let p=await api('/portfolio');
   let spotNotice='';
-  if(p.assets.some(a=>a.kind==='gold'&&a.symbol==='XAU'&&(!a.quote_at||Date.now()-Date.parse(a.quote_at)>900000))&&Date.now()-portfolioSpotAttempt>900000){
+  if(p.assets.some(a=>a.kind==='gold'&&a.symbol==='XAU')&&Date.now()-portfolioSpotAttempt>=60000){
    portfolioSpotAttempt=Date.now();
    try{await api('/portfolio/quotes/spot/refresh',{method:'POST'});p=await api('/portfolio');}catch(err){spotNotice=err.message;}
   }
@@ -292,6 +294,7 @@ async function loadPortfolio(){
   '<h2>Daftarkan aset</h2><form id="asset-form"><label>Katalog aset<select id="asset-preset"><option value="">Isi manual</option><option value="XAU">Emas Spot 24K</option><option value="ANTAM">Emas Antam</option></select></label><label>Nama<input name="name" required maxlength="120"></label><label>Simbol<input name="symbol" required maxlength="60"></label><label>Jenis<select name="kind"><option value="gold">Emas</option><option value="stock">Saham</option><option value="crypto">Crypto</option><option value="fund">Reksa dana</option><option value="other">Lainnya</option></select></label><button class="btn primary">Simpan aset</button></form>'+
   '<h2>Catat kepemilikan</h2><form id="holding-form"><label>Aset<select name="asset_id" required>'+p.assets.map(a=>'<option value="'+Number(a.id)+'">'+esc(a.name)+'</option>').join('')+'</select></label><label>Rekening referensi<select name="account_id" required>'+d().accounts.map(a=>'<option value="'+Number(a.id)+'">'+esc(a.name)+'</option>').join('')+'</select></label><label>Jumlah unit<input name="quantity" type="number" min="0.000000000001" step="any" required></label><label>Modal rupiah<input name="gross_idr" type="number" min="1" step="1" required></label><label>Tanggal<input name="trade_date" type="date" value="'+jakarta()+'" required></label><label><input type="checkbox" name="affects_cash"> Kurangi saldo rekening (hanya jika belum pernah dicatat)</label><button class="btn primary">Simpan kepemilikan</button></form>'+
   '<h2>Harga manual</h2><form id="quote-form"><label>Aset<select name="asset_id" required>'+p.assets.map(a=>'<option value="'+Number(a.id)+'">'+esc(a.name)+'</option>').join('')+'</select></label><label>Harga per unit (IDR)<input name="unit_price_idr" type="number" min="0.00000001" step="any" required></label><button class="btn primary">Simpan harga</button></form>';
+  const liveStatus=document.createElement('p');liveStatus.className='muted';liveStatus.textContent='Emas spot diperiksa setiap 60 detik selama halaman aktif.';panel.querySelector('#refresh-spot').parentElement.after(liveStatus);
   const cards=panel.querySelectorAll('.summary-strip');
   p.assets.forEach((a,i)=>{
    const card=cards[i];if(!card)return;
@@ -333,11 +336,41 @@ async function loadPortfolio(){
     }catch(e){if(request===chartRequest)body.textContent=e.message;}
    }
    history.onclick=()=>showHistory(selectedPeriod);
+   card.refreshOpenHistory=()=>{if(card.querySelector('.price-history'))showHistory(selectedPeriod);};
    actions.append(edit,del,history);card.append(actions);
   });
-  if(spotNotice)toast(spotNotice);
+  if(portfolioLiveTimer!==null)clearInterval(portfolioLiveTimer);
+  async function pollSpot(manual=false){
+   if(!panel.isConnected||st.section!=='portfolio'||!st.csrf)return;
+   if(portfolioLiveBusy||(!manual&&(document.hidden||Date.now()-portfolioSpotAttempt<60000)))return;
+   if(!p.assets.some(a=>a.kind==='gold'&&a.symbol==='XAU')){if(manual)toast('Daftarkan aset XAU terlebih dahulu.');return;}
+   portfolioLiveBusy=true;portfolioSpotAttempt=Date.now();
+   try{
+    const result=await api('/portfolio/quotes/spot/refresh',{method:'POST'});
+    const fresh=await api('/portfolio');
+    if(!panel.isConnected)return;
+    liveStatus.textContent='GoldAPI diperiksa '+new Date().toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB · '+(result.updated?'Harga baru diterima':'Harga sumber belum berubah');
+    p=fresh;
+    const metrics=panel.querySelectorAll('.portfolio-metric strong');
+    metrics[0].textContent=fmt(Number(d().summary.balance)+Number(p.known_market_value_idr)+debtNet);
+    metrics[0].parentElement.querySelector('small').textContent=p.valuation_complete?'Estimasi kekayaan bersih':'Kekayaan bersih parsial';
+    metrics[1].textContent=fmt(p.total_cost_idr);metrics[2].textContent=fmt(p.known_market_value_idr);
+    const profit=panel.querySelector('.portfolio-metrics + p b');if(profit)profit.textContent=fmt(p.known_unrealized_idr);
+    for(const [i,a] of p.assets.entries()){
+     const card=cards[i];if(!card||a.kind!=='gold'||a.symbol!=='XAU')continue;
+     const priceLine=card.children[0]?.querySelectorAll('p')[1];
+     if(priceLine)priceLine.textContent='Harga: '+(a.unit_price_idr===null?'Belum tersedia':fmt(Math.round(Number(a.unit_price_idr))))+' · '+(a.quote_source||'')+' '+(a.quote_at?new Date(a.quote_at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB':'')+(a.quote_stale?' · Harga lama':'');
+     const value=card.children[1];if(value){value.replaceChildren(document.createTextNode(a.market_value_idr===null?'Belum dinilai':fmt(a.market_value_idr)));const pl=document.createElement('p');pl.textContent='P/L: '+(a.unrealized_idr===null?'—':fmt(a.unrealized_idr))+(a.return_pct===null?'':' ('+a.return_pct+'%)');value.append(pl);}
+     if(result.updated)card.refreshOpenHistory?.();
+    }
+    if(manual)toast(result.updated?'Harga spot diperbarui':'Harga sumber belum berubah');
+   }catch(e){if(panel.isConnected){liveStatus.textContent='Pembaruan gagal: '+e.message+' · Harga terakhir dipertahankan.';if(manual)toast(e.message);}}
+   finally{portfolioLiveBusy=false;}
+  }
+  portfolioLiveTimer=setInterval(()=>{if(!panel.isConnected||st.section!=='portfolio'||!st.csrf){clearInterval(portfolioLiveTimer);portfolioLiveTimer=null;return;}pollSpot();},60000);
+  if(spotNotice)liveStatus.textContent='Pembaruan gagal: '+spotNotice;
   panel.querySelector('#asset-preset').addEventListener('change',e=>{const f=panel.querySelector('#asset-form');const v=e.target.value;if(v){f.elements.name.value=v==='XAU'?'Emas Spot 24K':'Emas Antam';f.elements.symbol.value=v;f.elements.kind.value='gold';}});
-  panel.querySelector('#refresh-spot').addEventListener('click',async e=>{const btn=e.target;btn.disabled=true;try{const r=await api('/portfolio/quotes/spot/refresh',{method:'POST'});toast(r.updated+' harga spot diperbarui');if(panel.isConnected)await loadPortfolio();}catch(err){toast(err.message);}finally{btn.disabled=false;}});
+  panel.querySelector('#refresh-spot').addEventListener('click',()=>pollSpot(true));
   panel.querySelector('#refresh-gold').addEventListener('click',async e=>{const btn=e.target;btn.disabled=true;try{const r=await api('/portfolio/quotes/gold/refresh',{method:'POST'});toast(r.updated+' harga emas diperbarui');if(panel.isConnected)await loadPortfolio();}catch(err){toast(err.message);}finally{btn.disabled=false;}});
   panel.querySelector('#refresh-quotes').addEventListener('click',async e=>{const btn=e.target;btn.disabled=true;try{const r=await api('/portfolio/quotes/refresh',{method:'POST'});toast(r.updated+' harga diperbarui');if(panel.isConnected)await loadPortfolio();}catch(err){toast(err.message);}finally{btn.disabled=false;}});
   for(const [id,path] of [['asset-form','/portfolio/assets'],['holding-form','/portfolio/holdings'],['quote-form','/portfolio/assets']]){
