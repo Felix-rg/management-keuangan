@@ -317,7 +317,11 @@ async function loadPortfolio(){
     }
     const body=document.createElement('div');body.className='history-body';body.textContent='Memuat harga...';chart.append(controls,body);
     try{
-     const result=await api('/portfolio/assets/'+a.id+'/history?period='+period);
+     const market=a.kind==='gold'&&a.symbol==='XAU'&&period!=='1d';
+     let result, fallback=false;
+     try{result=await api('/portfolio/assets/'+a.id+(market?'/market-history':'/history')+'?period='+period);}
+     catch(err){if(!market)throw err;result=await api('/portfolio/assets/'+a.id+'/history?period='+period);fallback=true;}
+
      if(request!==chartRequest||!chart.isConnected)return;
      body.replaceChildren();
      const points=result.history.filter(q=>Number.isFinite(Number(q.unit_price_idr))&&Number.isFinite(Date.parse(q.observed_at)));
@@ -329,14 +333,15 @@ async function loadPortfolio(){
      const coords=prices.map((v,i)=>[12+Math.max(0,Math.min(1,(times[i]-start)/(end-start)))*296,120-(hi>lo?(v-lo)/(hi-lo):0.5)*100]);
      const line=document.createElementNS(ns,'polyline');line.setAttribute('points',coords.map(p=>p.join(',')).join(' '));line.setAttribute('fill','none');line.setAttribute('stroke','currentColor');line.setAttribute('stroke-width','2');svg.append(line);
      for(const p of [coords[0],coords[coords.length-1]]){const c=document.createElementNS(ns,'circle');c.setAttribute('cx',p[0]);c.setAttribute('cy',p[1]);c.setAttribute('r','3');c.setAttribute('fill','currentColor');svg.append(c);}
-     const label=document.createElement('p');label.textContent='Terendah '+fmt(lo)+' · Tertinggi '+fmt(hi)+' · '+points.length+' catatan';
+     const label=document.createElement('p');label.textContent='Terendah '+fmt(Math.round(lo))+' · Tertinggi '+fmt(Math.round(hi))+' · '+points.length+' catatan';
+     const sourceLabel=document.createElement('p');sourceLabel.textContent=market&&!fallback?'Estimasi harga penutupan harian IDR/gram · goldprice.dev + Frankfurter':fallback?'API historis tidak tersedia · menampilkan riwayat lokal saja':'Riwayat harga lokal · IDR per unit';
      const dates=document.createElement('p');const opt=period==='1d'?{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'}:{timeZone:'Asia/Jakarta',day:'numeric',month:'short'};dates.textContent=new Date(start).toLocaleString('id-ID',opt)+' – '+new Date(end).toLocaleString('id-ID',opt)+' WIB';
-     body.append(label,svg,dates);
-     if(points.length<2){const note=document.createElement('p');note.textContent='Belum cukup data untuk menunjukkan tren.';body.append(note);}
+     body.append(sourceLabel,label,svg,dates);
+     if(points.length<2||times[times.length-1]-times[0]<(end-start)*0.2){const note=document.createElement('p');note.textContent='Data hanya mencakup sebagian kecil periode ini; grafik belum menunjukkan tren penuh.';body.append(note);}
     }catch(e){if(request===chartRequest)body.textContent=e.message;}
    }
    history.onclick=()=>showHistory(selectedPeriod);
-   card.refreshOpenHistory=()=>{if(card.querySelector('.price-history'))showHistory(selectedPeriod);};
+   card.refreshOpenHistory=()=>{if(selectedPeriod==='1d'&&card.querySelector('.price-history'))showHistory(selectedPeriod);};
    actions.append(edit,del,history);card.append(actions);
   });
   if(portfolioLiveTimer!==null)clearInterval(portfolioLiveTimer);
