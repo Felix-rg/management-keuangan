@@ -8,6 +8,8 @@ def register(app, current_user, session_factory):
     @app.get('/api/portfolio')
     def portfolio(request: Request):
         current_user(request)
+        from models import utcnow
+        from datetime import timedelta
         with session_factory()() as db:
             assets = db.scalars(select(Asset).order_by(Asset.id)).all()
             trades = db.scalars(select(AssetTrade).order_by(AssetTrade.trade_date, AssetTrade.id)).all()
@@ -21,8 +23,10 @@ def register(app, current_user, session_factory):
                 result = position(grouped.get(asset.id, []), quote.unit_price_idr if quote else None)
                 items.append(dict(result, id=asset.id, name=asset.name, symbol=asset.symbol,
                     kind=asset.kind, unit_price_idr=str(quote.unit_price_idr) if quote else None, quote_source=quote.source if quote else None,
-                    quote_at=quote.observed_at.isoformat() if quote else None))
-            return {'assets':items, 'total_cost_idr':sum(x['cost_idr'] for x in items), 'known_market_value_idr':sum(x['market_value_idr'] or 0 for x in items), 'valuation_complete':all(x['market_value_idr'] is not None or Decimal(x['quantity']) == 0 for x in items)}
+                    quote_at=quote.observed_at.isoformat()+'Z' if quote else None,
+                    quote_stale=bool(quote and quote.observed_at < utcnow()-timedelta(days=1)),
+                    return_pct=round(result['unrealized_idr']*100/result['cost_idr'],2) if result['cost_idr'] and result['unrealized_idr'] is not None else None))
+            return {'assets':items, 'total_cost_idr':sum(x['cost_idr'] for x in items), 'known_market_value_idr':sum(x['market_value_idr'] or 0 for x in items), 'known_unrealized_idr':sum(x['unrealized_idr'] or 0 for x in items), 'valuation_complete':all(x['market_value_idr'] is not None or Decimal(x['quantity']) == 0 for x in items)}
 
     @app.post('/api/portfolio/assets')
     async def add_asset(request: Request):
@@ -182,3 +186,11 @@ def register(app, current_user, session_factory):
                 db.merge(AssetQuote(asset_id=i,unit_price_idr=price,source='Antam LM buyback / gram',observed_at=observed))
                 count+=1
         return {'updated':count}
+
+
+    @app.get('/api/portfolio/holdings')
+    def holding_history(request: Request):
+        current_user(request)
+        with session_factory()() as db:
+            trades=db.scalars(select(AssetTrade).order_by(AssetTrade.trade_date.desc(),AssetTrade.id.desc())).all()
+            return {'holdings':[{'id':t.id,'asset_id':t.asset_id,'account_id':t.account_id,'trade_date':t.trade_date.isoformat(),'quantity':str(t.quantity),'gross_idr':t.gross_idr,'affects_cash':bool(db.get(PortfolioCashLink,t.id))} for t in trades]}
