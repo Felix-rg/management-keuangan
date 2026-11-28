@@ -210,15 +210,43 @@ def register(app, current_user, session_factory):
         if not ids: return {'updated':0}
         key=os.environ.get('GOLDAPI_DEV_KEY','').strip()
         if not key: raise HTTPException(503,'API emas spot belum dikonfigurasi.')
-        try:
-            with urlopen(URLRequest('https://goldapi.dev/api/v1/price/XAU/IDR/24',headers={'X-API-Key':key,'Accept':'application/json'}),timeout=6) as response:
-                data=json.loads(response.read(65536),parse_float=Decimal)
-            if data['symbol']!='XAU' or data['currency']!='IDR' or data['karat']!=24: raise ValueError()
-            price=Decimal(str(data['gram'])).quantize(Decimal('0.00000001'))
-            stamp=datetime.fromisoformat(data['updatedAt'].replace('Z','+00:00'))
+        source='goldapi.dev spot 24K / gram'
+        def fetch(path):
+            with urlopen(URLRequest('https://goldapi.dev/api/v1/'+path,headers={'X-API-Key':key,'Accept':'application/json','User-Agent':'KeuanganMandiri/3'}),timeout=5) as response:
+                return json.loads(response.read(65536),parse_float=Decimal)
+        def parse_stamp(value):
+            stamp=datetime.fromisoformat(value.replace('Z','+00:00'))
             if stamp.tzinfo is None: raise ValueError()
             observed=stamp.astimezone(timezone.utc).replace(tzinfo=None)
-            if not price.is_finite() or not 100000<=price<=100000000 or observed>utcnow()+timedelta(minutes=5): raise ValueError()
+            if observed>utcnow()+timedelta(minutes=5): raise ValueError()
+            return observed
+        try:
+            currency='IDR'
+            try:
+                data=fetch('price/XAU/IDR/24')
+            except HTTPError as exc:
+                if exc.code!=400: raise
+                try:
+                    reason=json.loads(exc.read(8192)).get('error')
+                except Exception:
+                    reason=None
+                if reason!='unknown_currency_or_unavailable':
+                    raise HTTPException(503,'GoldAPI menolak parameter harga IDR.') from None
+                currency='USD'
+                data=fetch('price/XAU/USD/24')
+            if data['symbol']!='XAU' or data['currency']!=currency or data['karat']!=24: raise ValueError()
+            price=Decimal(str(data['gram']))
+            observed=parse_stamp(data['updatedAt'])
+            if currency=='USD':
+                rates=fetch('rates')
+                if rates['base']!='USD': raise ValueError()
+                rate=Decimal(str(rates['rates']['IDR']))
+                if not rate.is_finite() or rate<=0: raise ValueError()
+                observed=min(observed,parse_stamp(rates['_server_time']))
+                price*=rate
+                source='goldapi.dev spot 24K / gram (USD x IDR rate)'
+            price=price.quantize(Decimal('0.00000001'))
+            if not price.is_finite() or not 100000<=price<=100000000: raise ValueError()
         except HTTPError as exc:
             try:
                 code=json.loads(exc.read(8192)).get('error')
@@ -248,6 +276,6 @@ def register(app, current_user, session_factory):
             for i in ids:
                 old=db.get(AssetQuote,i)
                 if not db.get(Asset,i) or (old and old.observed_at>=observed): continue
-                db.merge(AssetQuote(asset_id=i,unit_price_idr=price,source='goldapi.dev spot 24K / gram',observed_at=observed))
+                db.merge(AssetQuote(asset_id=i,unit_price_idr=price,source=source,observed_at=observed))
                 count+=1
         return {'updated':count}
