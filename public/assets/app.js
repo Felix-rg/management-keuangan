@@ -8,7 +8,7 @@ const initialMonth = () => jakarta().slice(0,7);
 const dateLabel = s => s ? new Date(s + 'T12:00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'}) : '—';
 const pct = (a,b) => b > 0 ? Math.max(0, Math.round(a / b * 100)) : 0;
 const st = { user:'owner', csrf:'', data:null, section:'dashboard', month:initialMonth(), modal:null, filter:'' };
-const navNames = {dashboard:'Ringkasan',transactions:'Transaksi',accounts:'Akun & Saldo',categories:'Kategori',budgets:'Anggaran',goals:'Target Keuangan',debts:'Hutang & Piutang',recurring:'Berulang',reports:'Laporan',portfolio:'Portofolio',settings:'Pengaturan'};
+const navNames = {dashboard:'Ringkasan',transactions:'Transaksi',accounts:'Akun & Saldo',categories:'Kategori',budgets:'Anggaran',goals:'Target Keuangan',debts:'Hutang & Piutang',recurring:'Berulang',reports:'Laporan',portfolio:'Portofolio',planner:'Smart Planner',settings:'Pengaturan'};
 let toastTimer;
 
 async function api(path, options={}) {
@@ -67,10 +67,11 @@ const safeProgress = (a,b) => `<div class="progress-track"><div class="progress-
 function render(){
   for(const b of document.querySelectorAll('[data-section]'))b.classList.toggle('active',b.dataset.section===st.section);
   $('#breadcrumb-label').textContent=navNames[st.section];
-  const pages={dashboard:dashboard,transactions:transactions,accounts:accounts,categories:categories,budgets:budgets,goals:goals,debts:debts,recurring:recurring,reports:reports,portfolio:portfolioPage,settings:settings};
+  const pages={dashboard:dashboard,transactions:transactions,accounts:accounts,categories:categories,budgets:budgets,goals:goals,debts:debts,recurring:recurring,reports:reports,portfolio:portfolioPage,planner:plannerPage,settings:settings};
   $('#content').innerHTML=pages[st.section]();
   if(st.section==='portfolio') loadPortfolio();
   if(st.section==='dashboard') void loadDashboardPortfolio();
+  if(st.section==='planner') void loadPlanner();
 }
 function chart(){
   const trends=d().trend;
@@ -326,6 +327,54 @@ window.addEventListener('DOMContentLoaded',async()=>{
   try { const user=await api('/auth/me');st.csrf=user.csrf;st.user=user.username;await enter(); }
   catch(e){showAuth();}
 });
+
+
+function plannerPage(){
+ return titleBlock('Smart Financial Planner','Rencana anggaran otomatis berdasarkan catatan keuangan.','FINANCIAL PLANNING')+'<section class="panel" id="planner-panel"><p class="muted">Menganalisis riwayat...</p></section>';
+}
+function calculateBudget(income,expense,extra,reserve){
+ const balance=income-expense-extra-reserve;
+ return {balance,unallocated:Math.max(0,balance),deficit:Math.max(0,-balance)};
+}
+async function loadPlanner(){
+ const panel=$('#planner-panel');if(!panel)return;
+ try{
+  const history=await api('/planner/history');if(!panel.isConnected)return;
+  panel.innerHTML='<div class="planner-controls"><label>Mode<select name="mode"><option value="auto">Smart Auto</option><option value="hybrid">Hybrid</option><option value="manual">Manual</option></select></label><label>Riwayat<select name="period"><option value="3">3 bulan</option><option value="1">1 bulan</option><option value="6">6 bulan</option></select></label></div><p id="planner-evidence" class="muted"></p><div class="planner-controls"><label>Pemasukan bulanan<input name="income" type="number" min="0" max="10000000000000" step="1"></label><label>Pengeluaran bulanan (termasuk kewajiban yang sudah tercatat)<input name="expense" type="number" min="0" max="10000000000000" step="1"></label><label>Kewajiban tambahan yang belum masuk pengeluaran<input name="extra" type="number" min="0" max="10000000000000" step="1" value="0"></label><label>Cadangan / tabungan bulanan<input name="reserve" type="number" min="0" max="10000000000000" step="1"></label></div><p id="planner-note" class="muted"></p><div id="planner-result" aria-live="polite"></div><details><summary>Dasar perhitungan dan riwayat</summary><div id="planner-history"></div></details>';
+  const field=n=>panel.querySelector('[name="'+n+'"]');
+  const evidence=panel.querySelector('#planner-evidence'),note=panel.querySelector('#planner-note'),result=panel.querySelector('#planner-result');
+  let reliable=false, automaticExpense=0;
+  function initialize(){
+   const mode=field('mode').value, count=Number(field('period').value), months=history.months.slice(-count);
+   const covered=months.filter(m=>m.income_count>0&&m.expense_count>0);
+   reliable=covered.length===months.length;
+   const avg=k=>Math.round(months.reduce((n,m)=>n+Number(m[k]),0)/Math.max(1,months.length));
+   const income=avg('income'),expense=Math.max(avg('expense'),...months.map(m=>Number(m.expense)));
+   automaticExpense=expense;
+   evidence.textContent='Data lengkap secara pencatatan: '+covered.length+' dari '+months.length+' bulan. Keberadaan catatan tidak menjamin seluruh pemasukan dan pengeluaran sudah tercatat.';
+   panel.querySelector('#planner-history').innerHTML=months.map(m=>'<div class="summary-strip"><b>'+esc(m.month)+'</b><div>Masuk '+fmt(m.income)+'<br>Keluar '+fmt(m.expense)+'</div></div>').join('');
+   for(const name of ['income','expense','extra','reserve'])field(name).readOnly=mode==='auto';
+   if(mode!=='manual'){
+    field('income').value=income;field('expense').value=expense;field('extra').value=0;
+    field('reserve').value=Math.max(0,income-expense);
+   }
+   note.textContent=mode==='auto'?'Auto memakai rata-rata pemasukan dan pengeluaran tertinggi dalam periode. Surplus dialokasikan sebagai cadangan; kewajiban tambahan belum otomatis diketahui. Gunakan Hybrid untuk menyesuaikan.':mode==='hybrid'?'Nilai awal dari sistem dapat dikoreksi. Tambahkan kewajiban yang belum tercatat saja.':'Masukkan anggaran sendiri. Jangan menghitung kewajiban yang sudah masuk pengeluaran dua kali.';
+   paint();
+  }
+  function paint(){
+   const mode=field('mode').value, nums=['income','expense','extra','reserve'].map(n=>field(n).valueAsNumber);
+   if(nums.some(n=>!Number.isSafeInteger(n)||n<0||n>1e13)){result.textContent='Isi setiap nominal dengan rupiah bulat yang valid.';return;}
+   const [income,expense,extra,reserve]=nums,t=calculateBudget(income,expense,extra,reserve);
+   const blocked=mode==='auto'&&!reliable;
+   const debt=d().debts.filter(x=>x.kind==='debt').reduce((n,x)=>n+Math.max(0,Number(x.amount)-Number(x.paid||0)),0);
+   result.innerHTML='<div class="dashboard-portfolio-metrics"><div class="dashboard-portfolio-net"><small>'+(blocked?'Estimasi belum cukup andal':'Sisa anggaran setelah alokasi')+'</small><strong>'+(blocked?'—':fmt(t.balance))+'</strong></div><div><small>Anggaran kebutuhan</small><strong>'+fmt(expense)+'</strong></div><div><small>Cadangan / tabungan</small><strong>'+fmt(reserve)+'</strong></div><div><small>Kewajiban tambahan</small><strong>'+fmt(extra)+'</strong></div><div><small>Sisa utang tercatat (bukan cicilan bulanan)</small><strong>'+fmt(debt)+'</strong></div></div>'+
+    '<div class="info-box'+(blocked||t.deficit?' warning-box':'')+'">'+(blocked?'Riwayat belum mencukupi. Gunakan Hybrid atau Manual dan periksa data.':t.deficit?'Anggaran defisit '+fmt(t.deficit)+'. Prioritaskan kebutuhan dan kewajiban.':'Anggaran tidak defisit berdasarkan input. Sisa dana belum dialokasikan: '+fmt(t.unallocated)+'. Periksa kebutuhan mendatang sebelum menggunakannya.')+'</div><p class="muted">Simulasi anggaran saja, bukan instruksi investasi. Tidak membuat transaksi, tidak mengubah saldo, dan tidak memindahkan uang.</p>';
+  }
+  field('mode').onchange=initialize;field('period').onchange=initialize;
+  for(const n of ['income','expense','extra','reserve'])field(n).oninput=paint;
+  initialize();
+ }catch(e){if(panel.isConnected)panel.textContent=e.message;}
+}
 
 function portfolioPage(){
  return titleBlock('Portofolio','Pantau kepemilikan aset yang dicatat manual.','INVESTASI')+'<section class="panel" id="portfolio-panel">Memuat portofolio...</section>';
