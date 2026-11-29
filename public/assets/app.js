@@ -363,6 +363,39 @@ window.addEventListener('DOMContentLoaded',async()=>{
 function wealthPage(){
  return titleBlock('Wealth Command Center','Pantau kekayaan bersih, target tabungan, dan perkembangan penghasilan.','PERSONAL WEALTH OS')+'<section class="panel" id="wealth-panel"><p class="muted">Memuat laporan kekayaan...</p></section>';
 }
+
+function rupiahField(input,min=0){
+ const max=10000000000000;
+ function parse(){
+  const raw=input.value.trim();
+  if(!/^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(raw))return NaN;
+  const n=Number(raw.replace(/\./g,''));
+  return Number.isSafeInteger(n)&&n>=min&&n<=max?n:NaN;
+ }
+ function set(n){input.value=Number.isSafeInteger(n)&&n>=min&&n<=max?n.toLocaleString('id-ID'):'';validate();}
+ function validate(){const valid=Number.isFinite(parse());input.setCustomValidity(valid||(!input.required&&!input.value)?'':'Masukkan rupiah bulat yang valid (maksimal Rp10 triliun).');}
+ const initial=Number(input.value);
+ const blank=input.value==='';
+ input.type='text';input.inputMode='numeric';input.autocomplete='off';
+ input.removeAttribute('min');input.removeAttribute('max');input.removeAttribute('step');
+ input.classList.add('rupiah-input');
+ if(!blank)set(initial);else validate();
+ input.addEventListener('input',()=>{
+  const old=input.value, pos=input.selectionStart??old.length, digits=old.slice(0,pos).replace(/\./g,'').length;
+  if(/^[\d.]+$/.test(old)){
+   const n=Number(old.replace(/\./g,''));
+   if(Number.isSafeInteger(n)&&n<=max){
+    input.value=n.toLocaleString('id-ID');let at=0,count=0;
+    while(at<input.value.length&&count<digits){if(/\d/.test(input.value[at]))count++;at++;}
+    input.setSelectionRange(at,at);
+   }
+  }
+  validate();
+ });
+ input.addEventListener('blur',validate);
+ return {get:parse,set};
+}
+
 function wealthProjection(target,current,monthly){
  const gap=Math.max(0,target-current);
  return gap===0?0:monthly>0?Math.ceil(gap/monthly):null;
@@ -410,8 +443,9 @@ async function loadWealth(){
   for(const [key,name] of Object.entries(names)){const b=document.createElement('button');b.type='button';b.className='btn ghost';b.dataset.tab=key;b.textContent=name;b.onclick=()=>selectWealthTab(key);nav.append(b);}
   panel.append(nav,...Object.values(groups));selectWealthTab('overview');
   const form=panel.querySelector('#wealth-mission-form'),target=form.elements.target,monthly=form.elements.monthly;
+  const targetRp=rupiahField(target,1),monthlyRp=rupiahField(monthly);
   function paint(){
-   const t=target.valueAsNumber,m=monthly.valueAsNumber;
+   const t=targetRp.get(),m=monthlyRp.get();
    if(!Number.isSafeInteger(t)||t<=0||t>1e13||!Number.isSafeInteger(m)||m<0||m>1e13){panel.querySelector('#wealth-projection').textContent='Masukkan nominal rupiah yang valid.';return;}
    const p=Math.max(0,Math.min(100,c.net_worth_idr/t*100));
    panel.querySelector('#wealth-progress').style.width=(incomplete?0:p)+'%';
@@ -420,8 +454,8 @@ async function loadWealth(){
    panel.querySelector('#wealth-projection').textContent=incomplete||stale?'Estimasi waktu belum andal karena harga aset belum lengkap atau kedaluwarsa.':n===null?'Tidak ada estimasi waktu jika tabungan bulanan nol.':n===0?'Target tercapai berdasarkan nilai tercatat.':'Skenario: '+Math.floor(n/12)+' tahun '+(n%12)+' bulan jika tambahan tabungan konsisten dan nilai aset tidak berubah.';
   }
   target.oninput=monthly.oninput=paint;paint();
-  panel.querySelector('#wealth-use-estimate').onclick=()=>{monthly.value=estimated;paint();};
-  form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('[type=submit]');b.disabled=true;try{await api('/wealth/mission',{method:'PUT',body:JSON.stringify({target_idr:target.valueAsNumber,monthly_savings_idr:monthly.valueAsNumber})});if(active())toast('Target tersimpan.');}catch(e){if(active())toast(e.message);}finally{b.disabled=false;}};
+  panel.querySelector('#wealth-use-estimate').onclick=()=>{monthlyRp.set(estimated);paint();};
+  form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('[type=submit]');b.disabled=true;try{await api('/wealth/mission',{method:'PUT',body:JSON.stringify({target_idr:targetRp.get(),monthly_savings_idr:monthlyRp.get()})});if(active())toast('Target tersimpan.');}catch(e){if(active())toast(e.message);}finally{b.disabled=false;}};
   const snap=panel.querySelector('#wealth-snapshot');snap.onclick=async()=>{snap.disabled=true;try{await api('/wealth/snapshot',{method:'POST'});if(active()){toast('Snapshot tersimpan.');await loadWealth();}}catch(e){if(active()){toast(e.message);snap.disabled=false;}}};
  }catch(e){if(active())panel.textContent=e.message;}
 }
@@ -440,6 +474,7 @@ async function loadPlanner(){
   panel.innerHTML='<div class="planner-controls"><label>Mode<select name="mode"><option value="auto">Smart Auto</option><option value="hybrid">Hybrid</option><option value="manual">Manual</option></select></label><label>Riwayat<select name="period"><option value="3">3 bulan</option><option value="1">1 bulan</option><option value="6">6 bulan</option></select></label></div><p id="planner-evidence" class="muted"></p><div class="planner-controls"><label>Pemasukan bulanan<input name="income" type="number" min="0" max="10000000000000" step="1"></label><label>Pengeluaran bulanan (termasuk kewajiban yang sudah tercatat)<input name="expense" type="number" min="0" max="10000000000000" step="1"></label><label>Kewajiban tambahan yang belum masuk pengeluaran<input name="extra" type="number" min="0" max="10000000000000" step="1" value="0"></label><label>Cadangan / tabungan bulanan<input name="reserve" type="number" min="0" max="10000000000000" step="1"></label></div><p id="planner-note" class="muted"></p><div id="planner-result" aria-live="polite"></div><details><summary>Dasar perhitungan dan riwayat</summary><div id="planner-history"></div></details>';
   const field=n=>panel.querySelector('[name="'+n+'"]');
   const evidence=panel.querySelector('#planner-evidence'),note=panel.querySelector('#planner-note'),result=panel.querySelector('#planner-result');
+  const moneyFields=Object.fromEntries(['income','expense','extra','reserve'].map(n=>[n,rupiahField(field(n))]));
   let reliable=false, automaticExpense=0;
   function initialize(){
    const mode=field('mode').value, count=Number(field('period').value), months=history.months.slice(-count);
@@ -452,14 +487,14 @@ async function loadPlanner(){
    panel.querySelector('#planner-history').innerHTML=months.map(m=>'<div class="summary-strip"><b>'+esc(m.month)+'</b><div>Masuk '+fmt(m.income)+'<br>Keluar '+fmt(m.expense)+'</div></div>').join('');
    for(const name of ['income','expense','extra','reserve'])field(name).readOnly=mode==='auto';
    if(mode!=='manual'){
-    field('income').value=income;field('expense').value=expense;field('extra').value=0;
-    field('reserve').value=Math.max(0,income-expense);
+    moneyFields.income.set(income);moneyFields.expense.set(expense);moneyFields.extra.set(0);
+    moneyFields.reserve.set(Math.max(0,income-expense));
    }
    note.textContent=mode==='auto'?'Auto memakai rata-rata pemasukan dan pengeluaran tertinggi dalam periode. Surplus dialokasikan sebagai cadangan; kewajiban tambahan belum otomatis diketahui. Gunakan Hybrid untuk menyesuaikan.':mode==='hybrid'?'Nilai awal dari sistem dapat dikoreksi. Tambahkan kewajiban yang belum tercatat saja.':'Masukkan anggaran sendiri. Jangan menghitung kewajiban yang sudah masuk pengeluaran dua kali.';
    paint();
   }
   function paint(){
-   const mode=field('mode').value, nums=['income','expense','extra','reserve'].map(n=>field(n).valueAsNumber);
+   const mode=field('mode').value, nums=['income','expense','extra','reserve'].map(n=>moneyFields[n].get());
    if(nums.some(n=>!Number.isSafeInteger(n)||n<0||n>1e13)){result.textContent='Isi setiap nominal dengan rupiah bulat yang valid.';return;}
    const [income,expense,extra,reserve]=nums,t=calculateBudget(income,expense,extra,reserve);
    const blocked=mode==='auto'&&!reliable;
