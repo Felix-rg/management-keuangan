@@ -8,7 +8,7 @@ const initialMonth = () => jakarta().slice(0,7);
 const dateLabel = s => s ? new Date(s + 'T12:00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'}) : '—';
 const pct = (a,b) => b > 0 ? Math.max(0, Math.round(a / b * 100)) : 0;
 const st = { user:'owner', csrf:'', data:null, section:'dashboard', month:initialMonth(), modal:null, filter:'' };
-const navNames = {dashboard:'Ringkasan',transactions:'Transaksi',accounts:'Akun & Saldo',categories:'Kategori',budgets:'Anggaran',goals:'Target Keuangan',debts:'Hutang & Piutang',recurring:'Berulang',reports:'Laporan',portfolio:'Portofolio',planner:'Smart Planner',wealth:'Wealth OS',settings:'Pengaturan'};
+const navNames = {dashboard:'Ringkasan',transactions:'Transaksi',accounts:'Akun & Saldo',categories:'Kategori',budgets:'Anggaran',goals:'Target Keuangan',debts:'Hutang & Piutang',recurring:'Berulang',reports:'Laporan',portfolio:'Aset saya',planner:'Rencana anggaran',wealth:'Kekayaan saya',settings:'Pengaturan'};
 let toastTimer;
 
 async function api(path, options={}) {
@@ -69,6 +69,7 @@ function render(){
   $('#breadcrumb-label').textContent=navNames[st.section];
   const pages={dashboard:dashboard,transactions:transactions,accounts:accounts,categories:categories,budgets:budgets,goals:goals,debts:debts,recurring:recurring,reports:reports,portfolio:portfolioPage,planner:plannerPage,wealth:wealthPage,settings:settings};
   $('#content').innerHTML=pages[st.section]();
+  if(sectionHelp[st.section])$('#content').querySelector('.page-header')?.insertAdjacentHTML('afterend',contextualHelp(st.section));
   if(st.section==='portfolio') loadPortfolio();
   if(st.section==='dashboard'){void loadDashboardPortfolio();void loadDashboardWealth();}
   if(st.section==='planner') void loadPlanner();
@@ -110,7 +111,7 @@ function valuationSummary(p){
  const allocation=total>0?'<div class="pf-allocation-bar" role="img" aria-label="Komposisi nilai aset diketahui">'+rows.map((r,i)=>'<span style="width:'+100*r.value/total+'%;background:'+colors[i%colors.length]+'"></span>').join('')+'</div><div class="pf-legend">'+rows.map((r,i)=>'<div><i style="background:'+colors[i%colors.length]+'"></i><span>'+esc(r.asset.name)+'</span><b>'+ (100*r.value/total).toLocaleString('id-ID',{maximumFractionDigits:1})+'%</b></div>').join('')+'</div>':'<p class="muted">Belum ada nilai aset positif yang tercatat.</p>';
  return '<section class="pf-hero"><small>'+(t.complete?'Total nilai aset':'Nilai aset diketahui (parsial)')+'</small><h2>'+fmt(t.value)+'</h2><span class="pf-change '+(t.pnl<0?'loss':'gain')+'">P/L '+signed(t.pnl)+(pct===null?'':' ('+esc(pct)+'%)')+(t.complete?'':' · parsial')+'</span><div class="pf-hero-bottom"><span>Modal kepemilikan</span><b>'+fmt(t.cost)+'</b></div></section>'+
  '<section class="pf-surface"><div class="pf-section-title">Komposisi aset <small>'+rows.length+' aset bernilai positif</small></div>'+allocation+'</section>'+
- '<details class="pf-surface pf-basis"><summary>Basis valuasi & ringkasan lainnya</summary><label class="valuation-basis-label">Basis valuasi<select data-valuation-basis><option value="global"'+(valuationBasis==='global'?' selected':'')+'>Harga pasar global</option><option value="provider"'+(valuationBasis==='provider'?' selected':'')+'>Laporan penyedia (jika tersedia)</option></select></label><div class="compact-pair"><span>Saldo likuid</span><b>'+fmt(t.liquid)+'</b></div><div class="compact-pair"><span>P/L terealisasi</span><b>'+signed(t.realized)+'</b></div><div class="compact-pair"><span>Kekayaan bersih'+(t.complete?'':' (parsial)')+'</span><b>'+fmt(t.net)+'</b></div><p class="muted">'+(valuationBasis==='provider'?'Laporan manual digunakan pada '+t.providerCount+' aset; sisanya harga pasar.':'Harga pasar terakhir tersimpan.')+' Periksa tanggal harga dan pencatatan kas. Nilai aset sudah mencakup P/L.</p></details>';
+ '<details class="pf-surface pf-basis"><summary>Basis valuasi & ringkasan lainnya</summary><label class="valuation-basis-label">Basis valuasi<select data-valuation-basis><option value="global"'+(valuationBasis==='global'?' selected':'')+'>Harga pasar global</option><option value="provider"'+(valuationBasis==='provider'?' selected':'')+'>Laporan penyedia (jika tersedia)</option></select></label><div class="compact-pair"><span>Saldo likuid</span><b>'+fmt(t.liquid)+'</b></div><div class="compact-pair"><span>Untung/rugi terealisasi</span><b>'+signed(t.realized)+'</b></div><div class="compact-pair"><span>Kekayaan bersih'+(t.complete?'':' (parsial)')+'</span><b>'+fmt(t.net)+'</b></div><p class="muted">'+(valuationBasis==='provider'?'Laporan manual digunakan pada '+t.providerCount+' aset; sisanya harga pasar.':'Harga pasar terakhir tersimpan.')+' Periksa tanggal harga dan pencatatan kas. Nilai aset sudah mencakup P/L.</p></details>';
 }
 function bindValuation(container,callback){
  const select=container.querySelector('[data-valuation-basis]');
@@ -131,7 +132,7 @@ async function loadDashboardPortfolio(){
 async function loadDashboardWealth(){
  const panel=$('#dashboard-wealth'),token=st.csrf;if(!panel)return;
  const active=()=>panel.isConnected&&st.section==='dashboard'&&st.csrf===token;
- const header=()=>panelTitle('Wealth OS','<button class="link-button" data-section="wealth">Lihat detail →</button>');
+ const header=()=>panelTitle('Kekayaan saya','<button class="link-button" data-section="wealth">Lihat detail →</button>');
  try{
   const w=await api('/wealth');if(!active())return;
   const c=w.current,m=w.mission, incomplete=Number(c.missing_quotes)>0,stale=Number(c.stale_quotes)>0;
@@ -153,15 +154,48 @@ async function loadDashboardWealth(){
  }catch(e){if(active())panel.innerHTML=header()+'<p class="muted">'+esc(e.message)+'</p>';}
 }
 
+
+let guideVisible=false;
+function guideKey(){return 'km-guide-v56:'+st.user;}
+function guideHidden(){try{return localStorage.getItem(guideKey())==='hidden';}catch(e){return false;}}
+function setGuideHidden(hidden){try{localStorage.setItem(guideKey(),hidden?'hidden':'shown');}catch(e){}guideVisible=!hidden;}
+function onboarding(){
+ const x=d(),hasAccount=x.accounts.some(a=>!a.archived);
+ const steps=[
+  [hasAccount,'Tambahkan rekening & saldo awal','Masukkan uang tunai, bank atau dompet digital beserta saldo yang sudah dimiliki.','accounts'],
+  [x.transactions.length>0||x.trend.some(m=>Number(m.income)>0||Number(m.expense)>0),'Catat uang masuk atau keluar','Gunakan tombol + untuk mencatat transaksi sehari-hari.','transactions'],
+  [x.budgets.length>0,'Buat anggaran bulan ini','Tentukan batas pengeluaran per kategori.','budgets'],
+  [x.goals.length>0,'Buat target tabungan','Catat tujuan dan nominal yang ingin dikumpulkan.','goals']
+ ];
+ const count=steps.filter(x=>x[0]).length;
+ if(!guideVisible&&(guideHidden()||count===steps.length))return '<button class="btn ghost sm guide-reopen" data-guide="show">? Panduan penggunaan</button>';
+ return '<section class="panel guide-card"><div class="panel-head"><div><p class="kicker">MULAI DI SINI</p><h2>Siapkan pencatatan keuangan</h2></div><button class="link-button" data-guide="hide">Sembunyikan</button></div><p class="muted">Empat langkah sederhana. Status mengikuti catatan yang tersedia pada bulan pilihan.</p><div class="guide-progress"><span>'+count+' dari '+steps.length+' langkah terdeteksi</span><div class="progress-track"><div class="progress-fill" style="width:'+count/steps.length*100+'%"></div></div></div>'+steps.map(([done,label,desc,section])=>'<button class="guide-step" data-section="'+section+'"><span class="guide-check '+(done?'done':'')+'">'+(done?'✓':'○')+'</span><span><b>'+esc(label)+'</b><small>'+esc(desc)+'</small></span><span aria-hidden="true">›</span></button>').join('')+'</section>';
+}
+const sectionHelp={
+ accounts:'Rekening adalah tempat uang disimpan, misalnya tunai, bank atau dompet digital. Saldo awal adalah jumlah sebelum mulai mencatat.',
+ transactions:'Catat pemasukan dan pengeluaran yang benar-benar terjadi. Gunakan transfer jika uang hanya berpindah antar rekening sendiri.',
+ budgets:'Anggaran membatasi pengeluaran per kategori dalam bulan yang dipilih. Membuat anggaran tidak memindahkan uang.',
+ goals:'Target membantu mencatat tujuan tabungan. Setoran target adalah catatan kemajuan; periksa apakah perpindahan uang juga sudah dicatat.',
+ debts:'Utang adalah uang yang harus dibayar; piutang adalah uang yang harus diterima. Catat pembayaran untuk memperbarui sisanya.',
+ recurring:'Gunakan untuk transaksi rutin. Aplikasi memproses catatan yang jatuh tempo ketika sesi dibuka.',
+ categories:'Kategori mengelompokkan pemasukan dan pengeluaran agar laporan mudah dibaca.',
+ portfolio:'Catat aset yang sudah dimiliki atau sudah dilepas di luar aplikasi. Harga pasar hanya referensi pencatatan, bukan transaksi jual beli. Ketuk aset untuk melihat harga, grafik dan riwayat.',
+ wealth:'Kekayaan bersih adalah saldo rekening ditambah nilai aset dan piutang, dikurangi utang. Nilainya bisa belum lengkap jika harga aset belum tersedia.',
+ planner:'Simulasikan pemasukan, pengeluaran dan cadangan. Mode otomatis memakai riwayat; mode manual memakai angka yang dimasukkan. Tidak mengubah saldo.',
+ reports:'Lihat rangkuman catatan berdasarkan periode yang dipilih.',
+ settings:'Atur keamanan sesi dan unduh cadangan. Cadangan berisi data pribadi.'
+};
+function contextualHelp(section){const hint=sectionHelp[section];return hint?'<details class="context-help"><summary>Cara menggunakan halaman ini</summary><p>'+esc(hint)+'</p></details>':'';}
+
 function dashboard(){
  const x=d(),s=x.summary,net=s.income-s.expense,accountsOpen=x.accounts.filter(a=>!a.archived);
  const top=titleBlock('Ringkasan keuangan',monthLong(st.month),'OVERVIEW',addBtn('transaction','Catat transaksi'));
  const recent=x.transactions.slice(0,5).map(t=>`<div class="home-tx"><div class="home-tx-icon ${esc(t.kind)}">${t.kind==='income'?'↙':t.kind==='expense'?'↗':'⇄'}</div><div class="home-tx-name"><b>${esc(t.payment_id?t.note:t.kind==='transfer'?'Transfer':cat(t.category_id))}</b><small>${esc(dateLabel(t.tx_date))} · ${esc(acct(t.account_id))}</small></div><strong class="${numClass(t.kind)}">${esc(moneySigned(t))}</strong></div>`).join('');
- return top+`<div class="home-dashboard">
- <section class="home-balance"><div class="home-balance-top"><span>Saldo likuid tercatat</span><button data-section="accounts" class="home-balance-link">Rekening ›</button></div><h2>${fmt(s.balance)}</h2><p>${accountsOpen.length} rekening aktif · saldo seluruh rekening</p><div class="home-flow"><div><small>↙ Pemasukan bulan ini</small><b>${fmt(s.income)}</b></div><div><small>↗ Pengeluaran bulan ini</small><b>${fmt(s.expense)}</b></div></div><div class="home-net"><span>Arus kas bersih bulan ini</span><b>${fmt(net)}</b></div></section>
+ return top+onboarding()+`<div class="home-dashboard">
+ <section class="home-balance"><div class="home-balance-top"><span>Saldo rekening tercatat</span><button data-section="accounts" class="home-balance-link">Rekening ›</button></div><h2>${fmt(s.balance)}</h2><p>${accountsOpen.length} rekening aktif · saldo seluruh rekening</p><div class="home-flow"><div><small>↙ Pemasukan bulan ini</small><b>${fmt(s.income)}</b></div><div><small>↗ Pengeluaran bulan ini</small><b>${fmt(s.expense)}</b></div></div><div class="home-net"><span>Selisih uang masuk & keluar</span><b>${fmt(net)}</b></div></section>
  <section class="home-shortcuts" aria-label="Akses cepat"><button data-section="planner"><span>◎</span>Rencana</button><button data-section="wealth"><span>◈</span>Kekayaan</button><button data-section="portfolio"><span>◇</span>Aset</button><button data-section="budgets"><span>▤</span>Anggaran</button></section>
- <section class="panel home-wealth" id="dashboard-wealth"><h2>Wealth OS</h2><p class="muted">Memuat ringkasan kekayaan...</p></section>
- <section class="panel dashboard-portfolio home-portfolio" id="dashboard-portfolio"><h2>Ringkasan portofolio</h2><p class="muted">Memuat ringkasan aset...</p></section>
+ <section class="panel home-wealth" id="dashboard-wealth"><h2>Kekayaan saya</h2><p class="muted">Memuat ringkasan kekayaan...</p></section>
+ <section class="panel dashboard-portfolio home-portfolio" id="dashboard-portfolio"><h2>Ringkasan aset</h2><p class="muted">Memuat ringkasan aset...</p></section>
  <section class="panel home-recent">${panelTitle('Transaksi terbaru','<button data-section="transactions" class="link-button">Semua →</button>')}${recent||empty('Belum ada transaksi')}</section>
  <section class="panel home-chart">${panelTitle('Arus kas 6 bulan')}${chart()}</section>
  <section class="panel home-categories">${panelTitle('Pengeluaran terbesar')}${breakdown()}</section>
@@ -214,7 +248,7 @@ function reports(){
  `<div class="metrics">${metric('Pemasukan',s.income,'Bulan laporan','↗')}${metric('Pengeluaran',s.expense,'Bulan laporan','↘')}${metric('Net cashflow',net,'Pemasukan − pengeluaran','⇌')}${metric('Saldo keseluruhan',s.balance,'Semua akun','▣')}</div><div class="grid-2"><div class="panel">${panelTitle('Tren enam bulan')}${chart()}</div><div class="panel">${panelTitle('Ringkasan laporan')}<div class="summary-strip"><span>Jumlah transaksi bulan ini</span><b>${x.transaction_count}</b></div><div class="summary-strip"><span>Cashflow bersih</span><b class="${net>=0?'amount-pos':'amount-neg'}">${fmt(net)}</b></div><div class="summary-strip"><span>Rasio sisa pemasukan</span><b>${rate}%</b></div><div class="summary-strip"><span>Kategori pengeluaran aktif</span><b>${x.expense_by_category.filter(c=>c.category_id).length}</b></div></div></div><section class="panel">${panelTitle('Rincian pengeluaran per kategori')}${breakdown()}</section>`;
 }
 function settings(){
- return titleBlock('Pengaturan','Kelola keamanan dan cadangan data pribadi.','SETTINGS')+
+ return titleBlock('Pengaturan','Kelola keamanan dan cadangan data pribadi.','SETTINGS')+'<section class="panel guide-card"><h2>Butuh panduan?</h2><p class="muted">Buka kembali langkah persiapan dan pengenalan fitur.</p><button class="btn ghost" data-guide="show">Buka panduan</button></section>'+
  `<div class="panel narrow"><h2>Data & keamanan</h2><p class="muted">Semua catatan ada di database Neon PostgreSQL. Kode GitHub tidak berisi password atau koneksi database.</p><div class="summary-strip"><div><b>Cadangan JSON</b><div class="subtle">Unduh seluruh isi database tanpa Excel/Spreadsheet.</div></div><button class="btn ghost sm" id="download-backup">Unduh backup</button></div><div class="summary-strip"><div><b>Keamanan akun</b><div class="subtle">Ganti APP_PASSWORD melalui Environment Variables Vercel.</div></div><span class="badge income">Login aktif</span></div><div class="summary-strip"><div><b>Keluar dari akun</b><div class="subtle">Hapus sesi login pada perangkat ini.</div></div><button class="btn danger sm" id="logout">Logout</button></div></div><div class="info-box warning-box" style="margin-top:20px">Penting: file backup JSON berisi riwayat keuangan pribadi. Simpan secara aman. Backup belum memiliki tombol restore otomatis. Hindari mengunggahnya ke GitHub publik.</div>`;
 }
 function monthLong(m){ return new Date(m+'-01T12:00:00').toLocaleDateString('id-ID',{month:'long',year:'numeric'}); }
@@ -325,6 +359,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
   $('#mobile-drawer').addEventListener('click',e=>{if(e.target.id==='mobile-drawer')$('#mobile-drawer').classList.add('hidden');});
   document.body.addEventListener('click',async e=>{
     const target=e.target.closest('button');if(!target || target.disabled)return;
+    if(target.dataset.guide){setGuideHidden(target.dataset.guide==='hide');st.section='dashboard';render();return;}
     if(target.dataset.section){st.section=target.dataset.section;st.filter='';$('#mobile-drawer').classList.add('hidden');render();window.scrollTo({top:0,behavior:'smooth'});}
     if(target.dataset.new)modalOpen(target.dataset.new,target.dataset.new==='budget'?{month:st.month}:{});
     if(target.dataset.edit){const [entity,id]=target.dataset.edit.split(':'); const prop={transaction:'transactions',account:'accounts',category:'categories',budget:'budgets',goal:'goals',debt:'debts',recurring:'recurring'}[entity]; modalOpen(entity,find(prop,id),Number(id));}
@@ -360,7 +395,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
 
 
 function wealthPage(){
- return titleBlock('Wealth Command Center','Pantau kekayaan bersih, target tabungan, dan perkembangan penghasilan.','PERSONAL WEALTH OS')+'<section class="panel" id="wealth-panel"><p class="muted">Memuat laporan kekayaan...</p></section>';
+ return titleBlock('Kekayaan saya','Pantau kekayaan bersih, target tabungan, dan perkembangan penghasilan.','RINGKASAN KEKAYAAN')+'<section class="panel" id="wealth-panel"><p class="muted">Memuat laporan kekayaan...</p></section>';
 }
 
 function rupiahField(input,min=0){
@@ -417,17 +452,17 @@ async function loadWealth(){
   panel.innerHTML='<div class="wealth-hero"><p class="kicker">KEKAYAAN BERSIH TERCATAT</p><h2>'+fmt(c.net_worth_idr)+'</h2><p>Per '+esc(w.as_of)+' · '+(incomplete?'Valuasi belum lengkap':stale?'Sebagian harga aset sudah lama':'Berdasarkan harga tersimpan')+'</p><div class="progress-track"><div class="progress-fill" id="wealth-progress" style="width:0%"></div></div><p id="wealth-progress-label"></p></div>'+
   '<div class="wealth-metrics">'+[['Saldo rekening',c.liquid_idr],['Nilai aset diketahui',c.asset_value_idr],['Piutang dikurangi utang',c.debt_net_idr],['Perubahan sejak snapshot pertama',growth]].map(([label,v])=>'<div class="wealth-metric"><small>'+esc(label)+'</small><strong>'+(v===null?'Belum ada data':fmt(v))+'</strong></div>').join('')+'</div>'+
   (c.unlinked_assets?'<p class="muted">Ada '+Number(c.unlinked_assets)+' aset dengan transaksi yang tidak terhubung ke saldo rekening. Periksa pencatatan kas untuk menghindari penghitungan ganda.</p>':'')+
-  '<h2>Wealth Mission</h2><p class="muted">Simulasi tabungan tanpa asumsi imbal hasil. Target dan nominal tabungan dapat diubah.</p><form id="wealth-mission-form"><div class="planner-controls"><label>Target kekayaan (Rp)<input required name="target" type="number" min="1" max="10000000000000" step="1" value="'+Number(mission?.target_idr||100000000)+'"></label><label>Target tabungan per bulan (Rp)<input required name="monthly" type="number" min="0" max="10000000000000" step="1" value="'+Number(mission?.monthly_savings_idr??estimated)+'"></label></div><div id="wealth-projection" aria-live="polite"></div><div class="wealth-actions"><button type="submit" class="btn primary">Simpan target</button><button type="button" id="wealth-use-estimate" class="btn ghost" '+(!covered?'disabled':'')+'>Gunakan estimasi surplus</button></div></form>'+
-  '<h2>Financial Intelligence</h2><p class="muted">Dasar: 3 bulan kalender terakhir yang selesai. Pencatatan lengkap tetap perlu diperiksa.</p><div class="wealth-metrics">'+[['Rata-rata pemasukan',covered?avgIncome:null],['Pengeluaran tertinggi',covered?highestExpense:null],['Estimasi surplus konservatif',covered?estimated:null],['Perubahan pemasukan bulan terakhir',change]].map(([label,v])=>'<div class="wealth-metric"><small>'+esc(label)+'</small><strong>'+(v===null?'Data belum cukup':fmt(v))+'</strong></div>').join('')+'</div><p class="info-box">'+(!covered?'Riwayat belum mencukupi untuk estimasi otomatis.':avgIncome<highestExpense?'Potensi defisit. Prioritaskan kebutuhan dan kewajiban.':'Estimasi surplus belum memperhitungkan kewajiban baru atau pengeluaran yang belum tercatat. Periksa cadangan sebelum menentukan target tabungan.')+'</p>'+
-  '<h2>Income Growth</h2><p class="muted">Enam bulan kalender terakhir. Transfer internal tidak dihitung sebagai pemasukan.</p><div class="wealth-history">'+months.filter(m=>m.income_count||m.expense_count).map(m=>'<div class="wealth-history-row"><b>'+esc(m.month)+'</b><div class="wealth-bars"><div style="width:'+Math.max(0,m.income/max*100)+'%"></div><div class="expense" style="width:'+Math.max(0,m.expense/max*100)+'%"></div></div><div class="wealth-history-values">Masuk '+fmt(m.income)+' · Keluar '+fmt(m.expense)+'<br>Gaji '+fmt(m.salary)+' · Usaha '+fmt(m.business)+' · Lainnya '+fmt(m.other_income)+'</div></div>').join('')+'</div>'+
+  '<h2>Target kekayaan</h2><p class="muted">Simulasi tabungan tanpa asumsi imbal hasil. Target dan nominal tabungan dapat diubah.</p><form id="wealth-mission-form"><div class="planner-controls"><label>Target kekayaan (Rp)<input required name="target" type="number" min="1" max="10000000000000" step="1" value="'+Number(mission?.target_idr||100000000)+'"></label><label>Target tabungan per bulan (Rp)<input required name="monthly" type="number" min="0" max="10000000000000" step="1" value="'+Number(mission?.monthly_savings_idr??estimated)+'"></label></div><div id="wealth-projection" aria-live="polite"></div><div class="wealth-actions"><button type="submit" class="btn primary">Simpan target</button><button type="button" id="wealth-use-estimate" class="btn ghost" '+(!covered?'disabled':'')+'>Gunakan estimasi surplus</button></div></form>'+
+  '<h2>Analisis keuangan</h2><p class="muted">Dasar: 3 bulan kalender terakhir yang selesai. Pencatatan lengkap tetap perlu diperiksa.</p><div class="wealth-metrics">'+[['Rata-rata pemasukan',covered?avgIncome:null],['Pengeluaran tertinggi',covered?highestExpense:null],['Estimasi surplus konservatif',covered?estimated:null],['Perubahan pemasukan bulan terakhir',change]].map(([label,v])=>'<div class="wealth-metric"><small>'+esc(label)+'</small><strong>'+(v===null?'Data belum cukup':fmt(v))+'</strong></div>').join('')+'</div><p class="info-box">'+(!covered?'Riwayat belum mencukupi untuk estimasi otomatis.':avgIncome<highestExpense?'Potensi defisit. Prioritaskan kebutuhan dan kewajiban.':'Estimasi surplus belum memperhitungkan kewajiban baru atau pengeluaran yang belum tercatat. Periksa cadangan sebelum menentukan target tabungan.')+'</p>'+
+  '<h2>Perkembangan penghasilan</h2><p class="muted">Enam bulan kalender terakhir. Transfer internal tidak dihitung sebagai pemasukan.</p><div class="wealth-history">'+months.filter(m=>m.income_count||m.expense_count).map(m=>'<div class="wealth-history-row"><b>'+esc(m.month)+'</b><div class="wealth-bars"><div style="width:'+Math.max(0,m.income/max*100)+'%"></div><div class="expense" style="width:'+Math.max(0,m.expense/max*100)+'%"></div></div><div class="wealth-history-values">Masuk '+fmt(m.income)+' · Keluar '+fmt(m.expense)+'<br>Gaji '+fmt(m.salary)+' · Usaha '+fmt(m.business)+' · Lainnya '+fmt(m.other_income)+'</div></div>').join('')+'</div>'+
   '<h2>Riwayat kekayaan</h2><p class="muted">Snapshot harian dibuat ketika tombol Simpan snapshot ditekan. Catatan tanggal sama diperbarui, bukan digandakan. Tidak ada rekonstruksi saldo masa lalu.</p><button id="wealth-snapshot" class="btn primary" '+(incomplete||stale?'disabled':'')+'>Simpan snapshot hari ini</button><div class="wealth-history">'+(snapshots.length?snapshots.slice(-30).reverse().map(x=>'<div class="summary-strip"><b>'+esc(x.snapshot_date)+'</b><strong>'+fmt(x.net_worth_idr)+'</strong></div>').join(''):'<p class="muted">Belum ada snapshot.</p>')+'</div>';
   // Move existing live nodes, keeping form behavior and IDs intact.
   const groups={overview:document.createElement('section'),mission:document.createElement('section'),analysis:document.createElement('section'),history:document.createElement('section')};
   let group='overview';
   for(const child of Array.from(panel.children)){
    if(child.tagName==='H2'){
-    if(child.textContent==='Wealth Mission')group='mission';
-    if(child.textContent==='Financial Intelligence')group='analysis';
+    if(child.textContent==='Target kekayaan')group='mission';
+    if(child.textContent==='Analisis keuangan')group='analysis';
     if(child.textContent==='Riwayat kekayaan')group='history';
    }
    groups[group].append(child);
@@ -460,7 +495,7 @@ async function loadWealth(){
 }
 
 function plannerPage(){
- return titleBlock('Smart Financial Planner','Rencana anggaran otomatis berdasarkan catatan keuangan.','FINANCIAL PLANNING')+'<section class="panel" id="planner-panel"><p class="muted">Menganalisis riwayat...</p></section>';
+ return titleBlock('Rencana anggaran','Rencana anggaran otomatis berdasarkan catatan keuangan.','PERENCANAAN')+'<section class="panel" id="planner-panel"><p class="muted">Menganalisis riwayat...</p></section>';
 }
 function calculateBudget(income,expense,extra,reserve){
  const balance=income-expense-extra-reserve;
@@ -508,7 +543,7 @@ async function loadPlanner(){
 }
 
 function portfolioPage(){
- return titleBlock('Portofolio','Pantau kepemilikan aset yang dicatat manual.','INVESTASI')+'<section class="panel" id="portfolio-panel">Memuat portofolio...</section>';
+ return titleBlock('Aset saya','Pantau kepemilikan aset yang dicatat manual.','INVESTASI')+'<section class="panel" id="portfolio-panel">Memuat portofolio...</section>';
 }
 let portfolioTab='overview';
 let portfolioSpotAttempt=0;
@@ -664,7 +699,7 @@ async function loadPortfolio(){
     const row=portfolioTotals(p).rows.find(r=>r.asset.id===a.id);if(!row)return;
     const fresh=row.asset,unit=fresh.kind==='gold'?'gram':'unit';
     hero.innerHTML='<div class="exchange-symbol">'+esc(fresh.name)+' <small>'+esc(fresh.symbol)+' / IDR</small></div><small>Harga pasar per '+unit+'</small><h2>'+(fresh.unit_price_idr==null?'Belum tersedia':fmt(Math.round(Number(fresh.unit_price_idr))))+'</h2><p>'+esc(fresh.quote_source||'Harga manual')+(fresh.quote_stale?' · Harga lama':'')+(fresh.quote_at?' · '+esc(new Date(fresh.quote_at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})):'')+'</p>';
-    balance.innerHTML='<small>Kepemilikan tercatat</small><h2>'+esc(fresh.quantity)+' <small>'+unit+'</small></h2><small>Nilai saldo · '+esc(row.source)+'</small><h3>'+(row.value===null?'Belum dinilai':fmt(row.value))+'</h3><div class="compact-pair"><span>Total modal</span><b>'+fmt(row.cost)+'</b></div><div class="compact-pair"><span>P/L belum terealisasi</span><b class="'+(row.pnl===null?'':row.pnl<0?'amount-neg':'amount-pos')+'">'+(row.pnl===null?'—':fmt(row.pnl))+'</b></div><div class="compact-pair"><span>Harga beli rata-rata / '+unit+'</span><b>'+(fresh.average_cost_idr==null?'—':fmt(Math.round(Number(fresh.average_cost_idr))))+'</b></div>';
+    balance.innerHTML='<small>Kepemilikan tercatat</small><h2>'+esc(fresh.quantity)+' <small>'+unit+'</small></h2><small>Nilai saldo · '+esc(row.source)+'</small><h3>'+(row.value===null?'Belum dinilai':fmt(row.value))+'</h3><div class="compact-pair"><span>Total modal</span><b>'+fmt(row.cost)+'</b></div><div class="compact-pair"><span>Untung/rugi aset saat ini</span><b class="'+(row.pnl===null?'':row.pnl<0?'amount-neg':'amount-pos')+'">'+(row.pnl===null?'—':fmt(row.pnl))+'</b></div><div class="compact-pair"><span>Harga beli rata-rata / '+unit+'</span><b>'+(fresh.average_cost_idr==null?'—':fmt(Math.round(Number(fresh.average_cost_idr))))+'</b></div>';
    }
    card.paintExchangeDetail=paintDetail;
    function enterDetail(){
