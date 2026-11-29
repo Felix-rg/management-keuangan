@@ -549,7 +549,7 @@ async function loadPortfolio(){
      try{result=await api('/portfolio/assets/'+a.id+(market?'/market-history':'/history')+'?period='+period);}
      catch(err){if(!market)throw err;result=await api('/portfolio/assets/'+a.id+'/history?period='+period);fallback=true;}
      if(!Array.isArray(result.history))throw Error('Format riwayat harga tidak valid');
-     const data={result,fallback};historyCache.set(period,{at:Date.now(),data});return data;
+     const data={result,fallback};if(!fallback)historyCache.set(period,{at:Date.now(),data});return data;
     })();historyPending.set(period,promise);
     try{return await promise;}finally{historyPending.delete(period);}
    }
@@ -573,17 +573,25 @@ async function loadPortfolio(){
      const points=Array.from(new Map(result.history.filter(q=>q&&q.unit_price_idr!=null&&Number(q.unit_price_idr)>0&&Number.isFinite(Number(q.unit_price_idr))&&Number.isFinite(Date.parse(q.observed_at))).map(q=>[Date.parse(q.observed_at),q])).values()).sort((x,y)=>Date.parse(x.observed_at)-Date.parse(y.observed_at));
      if(!points.length){body.textContent='Belum ada data harga pada periode ini.';return;}
      const prices=points.map(q=>Number(q.unit_price_idr)),lo=Math.min(...prices),hi=Math.max(...prices);
-     const times=points.map(q=>Date.parse(q.observed_at)),end=Date.now(),start=end-({'1d':1,'7d':7,'30d':30}[period])*86400000;
+     const times=points.map(q=>Date.parse(q.observed_at)),requestedSpan=({'1d':1,'7d':7,'30d':30}[period])*86400000;
+     const first=times[0],last=times[times.length-1],partial=last-first<requestedSpan*0.8;
+     const end=last,start=first===last?first-60000:first;
+     const span=Math.max(1,end-start);
      const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
      svg.setAttribute('viewBox','0 0 320 145');svg.setAttribute('role','img');svg.setAttribute('aria-label','Grafik riwayat harga '+a.name);
-     const coords=prices.map((v,i)=>[12+Math.max(0,Math.min(1,(times[i]-start)/(end-start)))*296,120-(hi>lo?(v-lo)/(hi-lo):0.5)*100]);
+     const coords=prices.map((v,i)=>[12+Math.max(0,Math.min(1,(times[i]-start)/span))*220,120-(hi>lo?(v-lo)/(hi-lo):0.5)*100]);
+     for(const fraction of [0,0.5,1]){
+      const y=20+fraction*100;
+      const grid=document.createElementNS(ns,'line');grid.setAttribute('x1','12');grid.setAttribute('x2','232');grid.setAttribute('y1',y);grid.setAttribute('y2',y);grid.setAttribute('stroke','currentColor');grid.setAttribute('stroke-opacity','.18');grid.setAttribute('stroke-dasharray','3 4');svg.append(grid);
+      const axis=document.createElementNS(ns,'text');axis.setAttribute('x','240');axis.setAttribute('y',y+3);axis.setAttribute('fill','currentColor');axis.setAttribute('font-size','8');axis.textContent=new Intl.NumberFormat('id-ID',{notation:'compact',maximumFractionDigits:2}).format(hi-(hi-lo)*fraction);svg.append(axis);
+     }
      const line=document.createElementNS(ns,'polyline');line.setAttribute('points',coords.map(p=>p.join(',')).join(' '));line.setAttribute('fill','none');line.setAttribute('stroke','currentColor');line.setAttribute('stroke-width','2');svg.append(line);
      for(const p of [coords[0],coords[coords.length-1]]){const c=document.createElementNS(ns,'circle');c.setAttribute('cx',p[0]);c.setAttribute('cy',p[1]);c.setAttribute('r','3');c.setAttribute('fill','currentColor');svg.append(c);}
      const label=document.createElement('p');label.textContent='Terendah '+fmt(Math.round(lo))+' · Tertinggi '+fmt(Math.round(hi))+' · '+points.length+' catatan';
      const sourceLabel=document.createElement('p');sourceLabel.textContent=market&&!fallback?(cryptoMarket?'CoinGecko · harga historis IDR per coin':'Estimasi harga penutupan harian IDR/gram · goldprice.dev + Frankfurter'):fallback?'API historis tidak tersedia · menampilkan riwayat lokal saja':'Riwayat harga lokal · IDR per unit';
-     const dates=document.createElement('p');const opt=period==='1d'?{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'}:{timeZone:'Asia/Jakarta',day:'numeric',month:'short'};dates.textContent=new Date(start).toLocaleString('id-ID',opt)+' – '+new Date(end).toLocaleString('id-ID',opt)+' WIB';
+     const dates=document.createElement('p');const opt=(last-first<86400000)?{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'}:{timeZone:'Asia/Jakarta',day:'numeric',month:'short'};dates.textContent='Data aktual: '+new Date(first).toLocaleString('id-ID',{...opt,day:'numeric',month:'short'})+' – '+new Date(last).toLocaleString('id-ID',{...opt,day:'numeric',month:'short'})+' WIB';
      body.append(sourceLabel,label,svg,dates);
-     if(points.length<2||times[times.length-1]-times[0]<(end-start)*0.2){const note=document.createElement('p');note.textContent='Data hanya mencakup sebagian kecil periode ini; grafik belum menunjukkan tren penuh.';body.append(note);}
+     if(partial){const note=document.createElement('p');note.textContent='Data periode pilihan belum lengkap. Grafik diperbesar ke rentang data aktual, bukan riwayat penuh.';body.append(note);}
     }catch(e){if(request===chartRequest&&chart.isConnected){body.textContent='Riwayat harga belum tersedia. Coba ulang.';const retry=document.createElement('button');retry.type='button';retry.className='btn ghost';retry.textContent='Muat ulang grafik';retry.onclick=()=>{historyCache.delete(period);showHistory(period);};body.append(retry);}}
    }
    history.onclick=()=>{const existing=card.querySelector('.market-chart');if(existing){chartRequest++;existing.remove();return;}showHistory(selectedPeriod);};
