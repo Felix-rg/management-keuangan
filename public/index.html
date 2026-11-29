@@ -19,9 +19,9 @@
   <div id="auth-screen" class="auth-screen">
     <div class="auth-brand"><img class="brand-mark km-brand-image" src="/assets/icon.svg" alt="KM" width="42" height="42"><strong>Keuangan<span>Mandiri</span></strong></div>
     <div class="auth-card">
-      <div class="eyebrow">PRIVATE FINANCE WORKSPACE</div>
+      <div class="eyebrow">CATAT KEUANGAN PRIBADI</div>
       <h1>Selamat datang kembali.</h1>
-      <p>Satu tempat untuk mencatat uang masuk, keluar, tabungan, sampai utang. Tanpa spreadsheet yang bikin emosi.</p>
+      <p>Catat pemasukan, pengeluaran, tabungan, dan utang dalam satu tempat.</p>
       <form id="login-form" autocomplete="on">
         <label for="login-name">Username</label>
         <input id="login-name" name="username" autocomplete="username" value="owner" required>
@@ -30,7 +30,7 @@
         <button class="btn primary fill" type="submit">Masuk ke dashboard <span>→</span></button>
         <div class="form-error" id="login-error" role="alert"></div>
       </form>
-      <div class="secure-hint">◈ Login pribadi · Data tersimpan di PostgreSQL (Neon)</div>
+      <div class="secure-hint">◈ Akses pribadi dengan akun terdaftar</div>
     </div>
     <p class="auth-foot">© 2026 Keuangan Mandiri · copyright byFx</p>
   </div>
@@ -38,19 +38,19 @@
   <div id="workspace" class="workspace hidden">
     <aside class="sidebar">
       <div class="brand"><img class="brand-mark km-brand-image" src="/assets/icon.svg" alt="KM" width="42" height="42"><span>Keuangan<br><strong>Mandiri.</strong></span></div>
-      <div class="side-title">WORKSPACE</div>
+      <div class="side-title">KEUANGAN</div>
       <nav class="nav" id="sidebar-nav" aria-label="Navigasi utama">
         <button class="nav-item active" data-section="dashboard"><span class="nav-icon">▤</span>Ringkasan</button>
         <button class="nav-item" data-section="transactions"><span class="nav-icon">⇄</span>Transaksi</button>
-        <button class="nav-item" data-section="accounts"><span class="nav-icon">▣</span>Akun & Saldo</button>
+        <button class="nav-item" data-section="accounts"><span class="nav-icon">▣</span>Rekening & Saldo</button>
         <button class="nav-item" data-section="categories"><span class="nav-icon">◈</span>Kategori</button>
         <button class="nav-item" data-section="budgets"><span class="nav-icon">◫</span>Anggaran</button>
         <button class="nav-item" data-section="goals"><span class="nav-icon">◎</span>Target Keuangan</button>
         <button class="nav-item" data-section="debts"><span class="nav-icon">⇌</span>Hutang & Piutang</button>
         <button class="nav-item" data-section="recurring"><span class="nav-icon">↻</span>Berulang</button>
-        <button class="nav-item" data-section="portfolio"><span class="nav-icon">◇</span>Portofolio</button>
-        <button class="nav-item" data-section="wealth"><span class="nav-icon">◈</span>Wealth OS</button>
-        <button class="nav-item" data-section="planner"><span class="nav-icon">◎</span>Smart Planner</button>
+        <button class="nav-item" data-section="portfolio"><span class="nav-icon">◇</span>Aset saya</button>
+        <button class="nav-item" data-section="wealth"><span class="nav-icon">◈</span>Kekayaan saya</button>
+        <button class="nav-item" data-section="planner"><span class="nav-icon">◎</span>Rencana anggaran</button>
         <button class="nav-item" data-section="reports"><span class="nav-icon">▥</span>Laporan</button>
       </nav>
       <div class="side-bottom">
@@ -61,7 +61,7 @@
 
     <div class="main-shell">
       <header class="topbar">
-        <div class="breadcrumb"><span class="workspace-prefix">WORKSPACE /</span> <b id="breadcrumb-label">Ringkasan</b></div>
+        <div class="breadcrumb"><span class="workspace-prefix">KEUANGAN /</span> <b id="breadcrumb-label">Ringkasan</b></div>
         <div class="topbar-actions">
           <div class="pill-date"><span>◷</span><input aria-label="Pilih bulan" type="month" id="month-picker"></div>
           <button class="btn primary quick-add" id="quick-add">＋ <span>Catat transaksi</span></button>
@@ -76,15 +76,15 @@
         <div class="drawer-grid">
           <button data-section="dashboard">▤ Ringkasan</button>
           <button data-section="transactions">⇄ Transaksi</button>
-          <button data-section="accounts">▣ Akun & Saldo</button>
+          <button data-section="accounts">▣ Rekening & Saldo</button>
           <button data-section="categories">◈ Kategori</button>
           <button data-section="budgets">◫ Anggaran</button>
           <button data-section="goals">◎ Target Keuangan</button>
           <button data-section="debts">⇌ Hutang & Piutang</button>
           <button data-section="recurring">↻ Berulang</button>
-          <button data-section="portfolio">◇ Portofolio</button>
-          <button data-section="wealth">◈ Wealth OS</button>
-          <button data-section="planner">◎ Smart Planner</button>
+          <button data-section="portfolio">◇ Aset saya</button>
+          <button data-section="wealth">◈ Kekayaan saya</button>
+          <button data-section="planner">◎ Rencana anggaran</button>
           <button data-section="reports">▥ Laporan</button>
           <button data-section="settings">⚙ Pengaturan</button>
         </div>
