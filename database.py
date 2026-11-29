@@ -21,15 +21,15 @@ def session_factory():
     if _sessionmaker is None:
         with _guard:
             if _sessionmaker is None:
-                url = os.getenv('DATABASE_URL', '').strip()
+                url = os.getenv('DATABASE_URL_V6', '').strip()
                 if not url:
-                    raise RuntimeError('DATABASE_URL belum disetel di Vercel Environment Variables.')
+                    raise RuntimeError('DATABASE_URL_V6 belum disetel di Vercel Environment Variables.')
                 if url.startswith('postgres://'):
                     url = 'postgresql://' + url[len('postgres://'):]
                 if url.startswith('postgresql://'):
                     url = 'postgresql+psycopg://' + url[len('postgresql://'):]
                 if (os.getenv('VERCEL') or os.getenv('APP_ENV') == 'production') and url.startswith('sqlite'):
-                    raise RuntimeError('SQLite tidak boleh digunakan di Vercel. Pakai Neon DATABASE_URL.')
+                    raise RuntimeError('SQLite tidak boleh digunakan di Vercel. Pakai Neon DATABASE_URL_V6.')
                 # Small per-instance pool: reuse warm Neon connections without
                 # unbounded connection growth across Vercel instances.
                 if url.startswith('postgresql'):
