@@ -21,7 +21,7 @@ from sqlalchemy import and_, case, func, or_
 from sqlalchemy.exc import IntegrityError
 
 from database import session_factory
-from models import Account, Budget, Category, Debt, DebtPayment, Goal, GoalDeposit, LoginAttempt, Recurring, Transaction
+from models import GuidePreference, Account, Budget, Category, Debt, DebtPayment, Goal, GoalDeposit, LoginAttempt, Recurring, Transaction
 
 try:
     from dotenv import load_dotenv
@@ -558,7 +558,7 @@ def process_recurring(request:Request):
 def backup(request:Request):
     current_user(request)
     Session=session_factory()
-    tables=[Account,Category,Transaction,Budget,Goal,GoalDeposit,Debt,DebtPayment,Recurring,Asset,AssetTrade,AssetQuote,PortfolioCashLink,AssetQuoteHistory,AssetProviderValue,WealthMission,WealthSnapshot]
+    tables=[Account,Category,Transaction,Budget,Goal,GoalDeposit,Debt,DebtPayment,Recurring,Asset,AssetTrade,AssetQuote,PortfolioCashLink,AssetQuoteHistory,AssetProviderValue,WealthMission,WealthSnapshot,GuidePreference]
     with Session() as db:
         content={'format':'keuangan-mandiri-neon-v1','generated_at':datetime.now(timezone.utc).isoformat(),
                  'tables':{m.__tablename__:[row(x) for x in db.query(m).all()] for m in tables}}
@@ -649,3 +649,29 @@ def wealth_snapshot(request:Request):
         from models import utcnow
         db.merge(WealthSnapshot(snapshot_date=now,observed_at=utcnow(),**values))
     return {'ok':True}
+
+@app.get('/api/preferences/guide')
+def get_guide(request: Request):
+    user=current_user(request)['u']
+    with session_factory()() as db:
+        item=db.get(GuidePreference,user)
+        return {'status':item.tutorial_status,'step':item.tutorial_step,'hidden':item.checklist_hidden} if item else {'status':'new','step':0,'hidden':False}
+
+@app.put('/api/preferences/guide')
+async def put_guide(request: Request):
+    user=current_user(request,write=True)['u']
+    data=await request.json()
+    if not isinstance(data,dict):
+        fail('Preferensi panduan tidak valid.')
+    status=data.get('status')
+    step=data.get('step')
+    hidden=data.get('hidden')
+    if status not in ('new','active','done','skipped') or type(step) is not int or not 0<=step<=5 or type(hidden) is not bool:
+        fail('Preferensi panduan tidak valid.')
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+    with session_factory().begin() as db:
+        insert=pg_insert if db.bind.dialect.name=='postgresql' else sqlite_insert
+        stmt=insert(GuidePreference).values(username=user,tutorial_status=status,tutorial_step=step,checklist_hidden=hidden)
+        db.execute(stmt.on_conflict_do_update(index_elements=['username'],set_={'tutorial_status':status,'tutorial_step':step,'checklist_hidden':hidden}))
+    return {'status':status,'step':step,'hidden':hidden}
