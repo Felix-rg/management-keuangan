@@ -102,16 +102,15 @@ function portfolioTotals(p,basis=valuationBasis){
  return {rows,cost,value,pnl,pricedCost,liquid,net:liquid+value+debtNet,realized:p.assets.reduce((n,a)=>n+Number(a.realized_idr||0),0),complete:known.length===rows.length,providerCount:rows.filter(r=>r.provider).length};
 }
 function valuationSummary(p){
- const t=portfolioTotals(p);
- const percent=t.pricedCost?((t.pnl/t.pricedCost)*100).toLocaleString('id-ID',{maximumFractionDigits:2}):null;
- const signed=n=>(n>0?'+':'')+fmt(n);
- const tone=n=>n<0?'amount-neg':n>0?'amount-pos':'amount-neutral';
- return '<label class="valuation-basis-label">Basis valuasi<select data-valuation-basis><option value="global"'+(valuationBasis==='global'?' selected':'')+'>Harga pasar global</option><option value="provider"'+(valuationBasis==='provider'?' selected':'')+'>Laporan penyedia (jika tersedia)</option></select></label>'+
- '<div class="dashboard-portfolio-metrics"><div class="dashboard-portfolio-net"><small>'+(t.complete?'Total nilai investasi saat ini':'Nilai investasi diketahui (parsial)')+'</small><strong>'+fmt(t.value)+'</strong><small>P/L belum terealisasi: '+signed(t.pnl)+(percent===null?'':' ('+esc(percent)+'%)')+(t.complete?'':' · aset dengan harga')+'</small></div>'+
- '<div><small>Modal aset yang dimiliki</small><strong>'+fmt(t.cost)+'</strong></div><div><small>Saldo likuid / rekening</small><strong>'+fmt(t.liquid)+'</strong></div>'+
- '<div><small>P/L belum terealisasi'+(t.complete?'':' (parsial)')+'</small><strong class="'+tone(t.pnl)+'">'+signed(t.pnl)+'</strong></div><div><small>P/L terealisasi</small><strong class="'+tone(t.realized)+'">'+signed(t.realized)+'</strong></div>'+
- '<div class="dashboard-portfolio-pnl"><small>'+(t.complete?'Estimasi kekayaan bersih':'Kekayaan bersih parsial')+'</small><strong>'+fmt(t.net)+'</strong><small>Saldo rekening + nilai investasi + piutang − utang</small></div></div>'+
- '<p class="muted">'+(valuationBasis==='provider'?'Laporan manual digunakan pada '+t.providerCount+' aset; aset lainnya memakai harga pasar tersimpan. Periksa tanggal laporan.':'Menggunakan harga pasar terakhir yang tersimpan.')+' Nilai investasi sudah mencakup P/L; tidak dikurangi lagi. '+(!t.complete?'Sebagian aset belum memiliki valuasi. ':'')+'Pastikan pembelian yang mengurangi saldo rekening tidak tercatat dua kali.</p>';
+ const t=portfolioTotals(p), signed=n=>(n>0?'+':'')+fmt(n);
+ const pct=t.pricedCost? (t.pnl/t.pricedCost*100).toLocaleString('id-ID',{maximumFractionDigits:2}):null;
+ const rows=t.rows.filter(r=>r.value!==null&&r.value>0);
+ const colors=['#bd943f','#397ba7','#409782','#8871ae','#d28b56'];
+ const total=rows.reduce((n,r)=>n+r.value,0);
+ const allocation=total>0?'<div class="pf-allocation-bar" role="img" aria-label="Komposisi nilai aset diketahui">'+rows.map((r,i)=>'<span style="width:'+100*r.value/total+'%;background:'+colors[i%colors.length]+'"></span>').join('')+'</div><div class="pf-legend">'+rows.map((r,i)=>'<div><i style="background:'+colors[i%colors.length]+'"></i><span>'+esc(r.asset.name)+'</span><b>'+ (100*r.value/total).toLocaleString('id-ID',{maximumFractionDigits:1})+'%</b></div>').join('')+'</div>':'<p class="muted">Belum ada nilai aset positif yang tercatat.</p>';
+ return '<section class="pf-hero"><small>'+(t.complete?'Total nilai aset':'Nilai aset diketahui (parsial)')+'</small><h2>'+fmt(t.value)+'</h2><span class="pf-change '+(t.pnl<0?'loss':'gain')+'">P/L '+signed(t.pnl)+(pct===null?'':' ('+esc(pct)+'%)')+(t.complete?'':' · parsial')+'</span><div class="pf-hero-bottom"><span>Modal kepemilikan</span><b>'+fmt(t.cost)+'</b></div></section>'+
+ '<section class="pf-surface"><div class="pf-section-title">Komposisi aset <small>'+rows.length+' aset bernilai positif</small></div>'+allocation+'</section>'+
+ '<details class="pf-surface pf-basis"><summary>Basis valuasi & ringkasan lainnya</summary><label class="valuation-basis-label">Basis valuasi<select data-valuation-basis><option value="global"'+(valuationBasis==='global'?' selected':'')+'>Harga pasar global</option><option value="provider"'+(valuationBasis==='provider'?' selected':'')+'>Laporan penyedia (jika tersedia)</option></select></label><div class="compact-pair"><span>Saldo likuid</span><b>'+fmt(t.liquid)+'</b></div><div class="compact-pair"><span>P/L terealisasi</span><b>'+signed(t.realized)+'</b></div><div class="compact-pair"><span>Kekayaan bersih'+(t.complete?'':' (parsial)')+'</span><b>'+fmt(t.net)+'</b></div><p class="muted">'+(valuationBasis==='provider'?'Laporan manual digunakan pada '+t.providerCount+' aset; sisanya harga pasar.':'Harga pasar terakhir tersimpan.')+' Periksa tanggal harga dan pencatatan kas. Nilai aset sudah mencakup P/L.</p></details>';
 }
 function bindValuation(container,callback){
  const select=container.querySelector('[data-valuation-basis]');
@@ -616,8 +615,10 @@ async function loadPortfolio(){
    // Keep the original first two children for the live price update routine.
    const assetInfo=card.children[0],assetValue=card.children[1];
    card.classList.add('compact-asset-card');
+   const mark=document.createElement('span');mark.className='pf-asset-mark '+(a.kind==='gold'?'gold':a.kind==='crypto'?'crypto':'other');mark.textContent=a.kind==='gold'?'Au':a.kind==='crypto'?'◇':'▣';mark.setAttribute('aria-hidden','true');assetInfo.prepend(mark);
+
    const detail=document.createElement('details');detail.className='asset-detail';
-   const trigger=document.createElement('summary');trigger.textContent='Detail aset, grafik & pengaturan';
+   const trigger=document.createElement('summary');trigger.textContent='Lihat detail aset';
    detail.append(trigger);
    const paragraphs=Array.from(assetInfo.querySelectorAll('p'));
    // Keep quantity/modal line visible; collapse technical price information using CSS.
@@ -768,7 +769,22 @@ async function loadPortfolio(){
   if(holdingHeading?.tagName==='H2')sections.record.append(holdingHeading);
   sections.record.append(receiptBox,hf);
   sections.history.append(holdingHistory);
+  // Move quote controls and explanatory copy to settings, not the main overview.
+  const quoteControls=panel.querySelector('#refresh-quotes')?.parentElement;
+  const assetHeading=Array.from(panel.children).find(el=>el.tagName==='H2'&&el.textContent==='Kepemilikan aset');
+  const valuationNode=panel.querySelector('#portfolio-valuation-summary');
+  const heading=document.createElement('h2');heading.textContent='Sumber harga & pembaruan';
+  sections.settings.prepend(heading);
+  let after=heading;
+  for(const child of Array.from(panel.children)){
+   if(child===valuationNode||child===assetHeading||child.classList.contains('compact-asset-card'))continue;
+   if(child===quoteControls||child===liveStatus||child.tagName==='P'){
+    after.after(child);after=child;
+   }
+  }
+  if(assetHeading){assetHeading.textContent='Aset saya';assetHeading.classList.add('pf-list-heading');}
   while(panel.firstChild)sections.overview.append(panel.firstChild);
+  const addRecord=document.createElement('button');addRecord.type='button';addRecord.className='btn primary pf-record';addRecord.textContent='+ Catat kepemilikan';addRecord.onclick=()=>switchPortfolioTab('record');sections.overview.append(addRecord);
   panel.append(nav,...Object.values(sections));
   let historyRequested=false;
   function switchPortfolioTab(key){
