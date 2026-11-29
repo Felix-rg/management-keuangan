@@ -239,10 +239,17 @@ def register(app, current_user, session_factory):
 
     @app.post('/api/portfolio/holdings')
     async def add_holding(request: Request):
+        return await record_movement(request, 'buy')
+
+    @app.post('/api/portfolio/disposals')
+    async def add_disposal(request: Request):
+        return await record_movement(request, 'sell')
+
+    async def record_movement(request: Request, side: str):
         current_user(request, write=True)
         from fastapi import HTTPException
         from decimal import Decimal, InvalidOperation
-        from datetime import date
+        from datetime import date, datetime, timezone, timedelta
         from models import Account
         from sqlalchemy.exc import IntegrityError
         data = await request.json()
@@ -254,6 +261,8 @@ def register(app, current_user, session_factory):
             account_id = int(str(data['account_id']))
             asset_id = int(str(data['asset_id']))
             acquired = date.fromisoformat(data['trade_date'])
+            if acquired > datetime.now(timezone(timedelta(hours=7))).date(): raise ValueError()
+            if side == 'sell' and fee > gross: raise ValueError()
             key = data['request_key']
             debit = data.get('affects_cash', False)
             if not isinstance(debit, bool): raise ValueError()
@@ -263,19 +272,28 @@ def register(app, current_user, session_factory):
             raise HTTPException(400, 'Invalid holding')
         try:
             with session_factory().begin() as db:
+                asset = db.scalar(select(Asset).where(Asset.id == asset_id).with_for_update())
+                if asset is None: raise HTTPException(404, 'Aset tidak ditemukan')
                 existing = db.scalar(select(AssetTrade).where(AssetTrade.request_key == key))
                 if existing:
+                    if existing.side != side: raise HTTPException(409, 'Request key already used')
                     if (existing.asset_id, existing.account_id, existing.quantity, existing.gross_idr, existing.fee_idr, existing.trade_date) != (asset_id, account_id, quantity, gross, fee, acquired):
                         raise HTTPException(409, 'Request key already used')
                     if bool(db.get(PortfolioCashLink, existing.id)) != debit:
                         raise HTTPException(409, 'Request key already used')
                     return {'id':existing.id}
-                if not db.get(Asset, asset_id) or not db.get(Account, account_id):
-                    raise HTTPException(404, 'Asset or account not found')
+                account = db.get(Account, account_id)
+                if account is None or account.archived:
+                    raise HTTPException(400, 'Rekening tidak tersedia')
                 holding = AssetTrade(asset_id=asset_id, account_id=account_id, trade_date=acquired,
-                    side='buy', quantity=quantity, gross_idr=gross, fee_idr=fee, request_key=key)
+                    side=side, quantity=quantity, gross_idr=gross, fee_idr=fee, request_key=key)
                 db.add(holding)
                 db.flush()
+                trades = db.scalars(select(AssetTrade).where(AssetTrade.asset_id == asset_id).order_by(AssetTrade.trade_date, AssetTrade.id)).all()
+                try:
+                    position(trades)
+                except ValueError:
+                    raise HTTPException(409, 'Jumlah kepemilikan tidak mencukupi pada tanggal pencatatan atau riwayat setelahnya')
                 if debit:
                     db.add(PortfolioCashLink(trade_id=holding.id))
                 return {'id':holding.id}
