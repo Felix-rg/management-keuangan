@@ -155,14 +155,18 @@ async function loadDashboardWealth(){
 }
 
 function dashboard(){
-  const x=d(),s=x.summary,net=s.income-s.expense;
-  const top=titleBlock('Uangmu, lebih terarah.',`Ringkasan kondisi keuangan ${monthLong(st.month)}.`, 'DASHBOARD / OVERVIEW',addBtn('transaction','Catat transaksi'));
-  const accountsOpen=x.accounts.filter(a=>!a.archived);
-  return top+`<div class="metrics">${metric('Saldo likuid',s.balance,`${accountsOpen.length} akun tersambung`,'▣','dark')}${metric('Pemasukan',s.income,'Total masuk bulan ini','↗')}${metric('Pengeluaran',s.expense,'Total keluar bulan ini','↘')}${metric('Arus Kas Bersih',net,net>=0?'Pemasukan melebihi pengeluaran':'Pengeluaran melebihi pemasukan','⇌')}</div>
-  <section class="panel" id="dashboard-wealth"><h2>Wealth OS</h2><p class="muted">Memuat ringkasan kekayaan...</p></section>
-  <section class="panel dashboard-portfolio" id="dashboard-portfolio"><h2>Ringkasan portofolio</h2><p class="muted">Memuat ringkasan aset...</p></section>
-  <div class="grid-2"><section class="panel">${panelTitle('Arus kas 6 bulan','<span class="subtle">Pemasukan vs pengeluaran</span>')}${chart()}</section><section class="panel">${panelTitle('Pengeluaran terbesar')}${breakdown()}</section></div>
-  <div class="grid-2"><section class="panel">${panelTitle('Transaksi terbaru',`<button data-section="transactions" class="link-button">Lihat semua →</button>`)}${tableTransactions(x.transactions.slice(0,6),false)}</section><section class="panel">${panelTitle('Akun & saldo',`<button data-section="accounts" class="link-button">Kelola →</button>`)}${accountsOpen.length?accountsOpen.map(a=>`<div class="summary-strip"><span>${esc(a.name)}<small class="muted"> · ${esc(kindTitle(a.kind))}</small></span><b>${fmt(a.balance)}</b></div>`).join(''):empty('Belum ada akun')}</section></div>`;
+ const x=d(),s=x.summary,net=s.income-s.expense,accountsOpen=x.accounts.filter(a=>!a.archived);
+ const top=titleBlock('Ringkasan keuangan',monthLong(st.month),'OVERVIEW',addBtn('transaction','Catat transaksi'));
+ const recent=x.transactions.slice(0,5).map(t=>`<div class="home-tx"><div class="home-tx-icon ${esc(t.kind)}">${t.kind==='income'?'↙':t.kind==='expense'?'↗':'⇄'}</div><div class="home-tx-name"><b>${esc(t.payment_id?t.note:t.kind==='transfer'?'Transfer':cat(t.category_id))}</b><small>${esc(dateLabel(t.tx_date))} · ${esc(acct(t.account_id))}</small></div><strong class="${numClass(t.kind)}">${esc(moneySigned(t))}</strong></div>`).join('');
+ return top+`<div class="home-dashboard">
+ <section class="home-balance"><div class="home-balance-top"><span>Saldo likuid tercatat</span><button data-section="accounts" class="home-balance-link">Rekening ›</button></div><h2>${fmt(s.balance)}</h2><p>${accountsOpen.length} rekening aktif · saldo seluruh rekening</p><div class="home-flow"><div><small>↙ Pemasukan bulan ini</small><b>${fmt(s.income)}</b></div><div><small>↗ Pengeluaran bulan ini</small><b>${fmt(s.expense)}</b></div></div><div class="home-net"><span>Arus kas bersih bulan ini</span><b>${fmt(net)}</b></div></section>
+ <section class="home-shortcuts" aria-label="Akses cepat"><button data-section="planner"><span>◎</span>Rencana</button><button data-section="wealth"><span>◈</span>Kekayaan</button><button data-section="portfolio"><span>◇</span>Aset</button><button data-section="budgets"><span>▤</span>Anggaran</button></section>
+ <section class="panel home-wealth" id="dashboard-wealth"><h2>Wealth OS</h2><p class="muted">Memuat ringkasan kekayaan...</p></section>
+ <section class="panel dashboard-portfolio home-portfolio" id="dashboard-portfolio"><h2>Ringkasan portofolio</h2><p class="muted">Memuat ringkasan aset...</p></section>
+ <section class="panel home-recent">${panelTitle('Transaksi terbaru','<button data-section="transactions" class="link-button">Semua →</button>')}${recent||empty('Belum ada transaksi')}</section>
+ <section class="panel home-chart">${panelTitle('Arus kas 6 bulan')}${chart()}</section>
+ <section class="panel home-categories">${panelTitle('Pengeluaran terbesar')}${breakdown()}</section>
+ <section class="panel home-accounts">${panelTitle('Akun & saldo','<button data-section="accounts" class="link-button">Kelola →</button>')}${accountsOpen.length?accountsOpen.map(a=>`<div class="summary-strip"><span>${esc(a.name)}<small class="muted"> · ${esc(kindTitle(a.kind))}</small></span><b>${fmt(a.balance)}</b></div>`).join(''):empty('Belum ada akun')}</section></div>`;
 }
 function tableTransactions(items, editable=true){
  if(!items.length)return empty('Belum ada transaksi di bulan ini');
