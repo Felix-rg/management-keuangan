@@ -614,12 +614,12 @@ async function loadPortfolio(){
    if(pv){const clear=document.createElement('button');clear.type='button';clear.className='btn ghost';clear.textContent='Hapus valuasi penyedia';clear.onclick=async()=>{if(!confirm('Hapus laporan valuasi manual? Transaksi tetap tersimpan.'))return;clear.disabled=true;try{await api('/portfolio/assets/'+a.id+'/provider-value',{method:'DELETE'});await loadPortfolio();}catch(e){toast(e.message);clear.disabled=false;}};providerBox.append(clear);}
    actions.append(edit,del,history);card.append(actions,providerBox);
    // Keep the original first two children for the live price update routine.
-   const info=card.children[0],value=card.children[1];
+   const assetInfo=card.children[0],assetValue=card.children[1];
    card.classList.add('compact-asset-card');
    const detail=document.createElement('details');detail.className='asset-detail';
    const trigger=document.createElement('summary');trigger.textContent='Detail aset, grafik & pengaturan';
    detail.append(trigger);
-   const paragraphs=Array.from(info.querySelectorAll('p'));
+   const paragraphs=Array.from(assetInfo.querySelectorAll('p'));
    // Keep quantity/modal line visible; collapse technical price information using CSS.
    card.append(detail);
    detail.append(actions,providerBox);
