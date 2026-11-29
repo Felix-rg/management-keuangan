@@ -39,20 +39,7 @@
     <aside class="sidebar">
       <div class="brand"><img class="brand-mark km-brand-image" src="/assets/icon.svg" alt="KM" width="42" height="42"><span>Keuangan<br><strong>Mandiri.</strong></span></div>
       <div class="side-title">KEUANGAN</div>
-      <nav class="nav" id="sidebar-nav" aria-label="Navigasi utama">
-        <button class="nav-item active" data-section="dashboard"><span class="nav-icon">▤</span>Ringkasan</button>
-        <button class="nav-item" data-section="transactions"><span class="nav-icon">⇄</span>Transaksi</button>
-        <button class="nav-item" data-section="accounts"><span class="nav-icon">▣</span>Rekening & Saldo</button>
-        <button class="nav-item" data-section="categories"><span class="nav-icon">◈</span>Kategori</button>
-        <button class="nav-item" data-section="budgets"><span class="nav-icon">◫</span>Anggaran</button>
-        <button class="nav-item" data-section="goals"><span class="nav-icon">◎</span>Target Keuangan</button>
-        <button class="nav-item" data-section="debts"><span class="nav-icon">⇌</span>Hutang & Piutang</button>
-        <button class="nav-item" data-section="recurring"><span class="nav-icon">↻</span>Berulang</button>
-        <button class="nav-item" data-section="portfolio"><span class="nav-icon">◇</span>Aset saya</button>
-        <button class="nav-item" data-section="wealth"><span class="nav-icon">◈</span>Kekayaan saya</button>
-        <button class="nav-item" data-section="planner"><span class="nav-icon">◎</span>Rencana anggaran</button>
-        <button class="nav-item" data-section="reports"><span class="nav-icon">▥</span>Laporan</button>
-      </nav>
+      <nav class="nav" id="sidebar-nav" aria-label="Navigasi utama"><div class="nav-group-label">Harian</div><button class="nav-item" data-section="dashboard"><span class="nav-icon">▤</span>Beranda</button><button class="nav-item" data-section="transactions"><span class="nav-icon">⇄</span>Transaksi</button><button class="nav-item" data-section="accounts"><span class="nav-icon">▣</span>Rekening & saldo</button><div class="nav-group-label">Rencana</div><button class="nav-item" data-section="budgets"><span class="nav-icon">◫</span>Anggaran</button><button class="nav-item" data-section="goals"><span class="nav-icon">◎</span>Target tabungan</button><button class="nav-item" data-section="planner"><span class="nav-icon">▧</span>Rencana anggaran</button><div class="nav-group-label">Kekayaan</div><button class="nav-item" data-section="portfolio"><span class="nav-icon">◇</span>Aset saya</button><button class="nav-item" data-section="wealth"><span class="nav-icon">◈</span>Kekayaan saya</button><button class="nav-item" data-section="debts"><span class="nav-icon">⇌</span>Utang & piutang</button><div class="nav-group-label">Lainnya</div><button class="nav-item" data-section="categories"><span class="nav-icon">◈</span>Kategori</button><button class="nav-item" data-section="recurring"><span class="nav-icon">↻</span>Transaksi rutin</button><button class="nav-item" data-section="reports"><span class="nav-icon">▥</span>Laporan</button></nav>
       <div class="side-bottom">
         <button class="nav-item" data-section="settings"><span class="nav-icon">⚙</span>Pengaturan</button>
         <div class="side-profile"><div class="avatar">F</div><div><b id="side-username">Owner</b><small>Akses pribadi</small></div><span class="online-dot"></span></div>
@@ -73,21 +60,7 @@
     <div id="mobile-drawer" class="mobile-drawer hidden">
       <div class="drawer-card">
         <div class="drawer-head"><b>Semua Menu</b><button id="drawer-close" aria-label="Tutup menu">✕</button></div>
-        <div class="drawer-grid">
-          <button data-section="dashboard">▤ Ringkasan</button>
-          <button data-section="transactions">⇄ Transaksi</button>
-          <button data-section="accounts">▣ Rekening & Saldo</button>
-          <button data-section="categories">◈ Kategori</button>
-          <button data-section="budgets">◫ Anggaran</button>
-          <button data-section="goals">◎ Target Keuangan</button>
-          <button data-section="debts">⇌ Hutang & Piutang</button>
-          <button data-section="recurring">↻ Berulang</button>
-          <button data-section="portfolio">◇ Aset saya</button>
-          <button data-section="wealth">◈ Kekayaan saya</button>
-          <button data-section="planner">◎ Rencana anggaran</button>
-          <button data-section="reports">▥ Laporan</button>
-          <button data-section="settings">⚙ Pengaturan</button>
-        </div>
+        <div class="drawer-grid"><section class="drawer-group"><h3>Harian</h3><div class="drawer-group-items"><button data-section="dashboard"><span>▤</span><b>Beranda</b><small>Lihat ringkasan uang</small></button><button data-section="transactions"><span>⇄</span><b>Transaksi</b><small>Catat masuk & keluar</small></button><button data-section="accounts"><span>▣</span><b>Rekening & saldo</b><small>Bank, tunai, dompet digital</small></button></div></section><section class="drawer-group"><h3>Rencana</h3><div class="drawer-group-items"><button data-section="budgets"><span>◫</span><b>Anggaran</b><small>Batas pengeluaran</small></button><button data-section="goals"><span>◎</span><b>Target tabungan</b><small>Tujuan tabungan</small></button><button data-section="planner"><span>▧</span><b>Rencana anggaran</b><small>Simulasi anggaran</small></button></div></section><section class="drawer-group"><h3>Kekayaan</h3><div class="drawer-group-items"><button data-section="portfolio"><span>◇</span><b>Aset saya</b><small>Kepemilikan aset tercatat</small></button><button data-section="wealth"><span>◈</span><b>Kekayaan saya</b><small>Ringkasan kekayaan bersih</small></button><button data-section="debts"><span>⇌</span><b>Utang & piutang</b><small>Catat kewajiban</small></button></div></section><section class="drawer-group"><h3>Lainnya</h3><div class="drawer-group-items"><button data-section="categories"><span>◈</span><b>Kategori</b><small>Kelompok transaksi</small></button><button data-section="recurring"><span>↻</span><b>Transaksi rutin</b><small>Jadwal transaksi</small></button><button data-section="reports"><span>▥</span><b>Laporan</b><small>Lihat laporan bulanan</small></button><button data-section="settings"><span>⚙</span><b>Pengaturan</b><small>Panduan & keamanan</small></button></div></section></div>
       </div>
     </div>
     <nav class="mobile-nav" aria-label="Menu cepat">
@@ -99,6 +72,7 @@
     </nav>
   </div>
 
+<dialog id="guide-dialog" class="guide-dialog" aria-labelledby="guide-title"><div class="guide-tour-head"><span id="guide-count"></span><button type="button" id="guide-skip" class="link-button">Lewati</button></div><progress id="guide-progress" max="6" value="1"></progress><h2 id="guide-title"></h2><p id="guide-description"></p><div class="guide-tour-buttons"><button type="button" id="guide-prev" class="btn ghost">Kembali</button><button type="button" id="guide-next" class="btn primary">Lanjut</button></div></dialog>
   <dialog id="modal" class="modal"><div class="dialog-top"><h2 id="modal-title"></h2><button class="close" id="modal-close" aria-label="Tutup">✕</button></div><form id="modal-form"><div id="modal-fields"></div><div class="dialog-actions"><button type="button" class="btn ghost" id="cancel-modal">Batal</button><button type="submit" class="btn primary">Simpan →</button></div><div class="form-error" id="modal-error" role="alert"></div></form></dialog>
   <div id="toast" class="toast" role="status"></div>
 </body>
