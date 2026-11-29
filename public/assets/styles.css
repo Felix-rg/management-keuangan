@@ -165,3 +165,29 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
  .metric-amount{white-space:normal;overflow-wrap:anywhere}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
+
+/* V5.2: reduce nested surfaces and expose details on demand */
+.compact-asset-total{display:grid;gap:5px;padding:14px 0 16px}
+.compact-asset-total small,.compact-pair span{color:var(--muted);font-size:12px}
+.compact-asset-total strong{font-size:clamp(23px,4vw,32px);letter-spacing:-.6px;overflow-wrap:anywhere}
+.compact-asset-total span{font-size:13px}
+.compact-pair{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:11px 0;border-top:1px solid var(--line)}
+.compact-pair>*{min-width:0;overflow-wrap:anywhere}.compact-pair b{text-align:right;font-size:13px}
+.compact-note{font-size:12px;line-height:1.5;margin:10px 0}
+.wealth-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px;background:#edf1f5;border-radius:12px;margin-bottom:16px}
+.wealth-tabs .btn{min-width:0;width:100%;padding:8px 3px;white-space:normal;font-size:12px;line-height:1.2}
+#wealth-panel>section[hidden]{display:none!important}
+#wealth-panel>section{min-width:0}
+#wealth-panel>section>h2{font-size:19px;margin:16px 0 8px}
+#portfolio-panel .compact-asset-card{border:1px solid var(--line);border-radius:14px;padding:12px;gap:8px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#portfolio-panel .compact-asset-card>div:nth-child(2){text-align:right;font-weight:700}
+#portfolio-panel .compact-asset-card:not(.expanded)>div:first-child>p:not(:first-of-type){display:none}
+#portfolio-panel .compact-asset-card>div:first-child>p:first-of-type{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+#portfolio-panel .asset-detail{grid-column:1/-1;border-top:1px solid var(--line);padding-top:9px;min-width:0}
+#portfolio-panel .asset-detail>summary{font-size:12px;font-weight:650;color:#28567e;cursor:pointer;padding:5px 0}
+#portfolio-panel .asset-detail[open]>summary{margin-bottom:10px}
+#portfolio-panel .asset-detail>*+*{margin-top:10px}
+#portfolio-panel .asset-detail .portfolio-actions{display:flex;flex-wrap:wrap}
+#portfolio-panel .asset-detail .portfolio-actions .btn{flex:1 1 110px}
+#portfolio-panel .asset-detail .price-history{margin-top:12px}
+@media(max-width:680px){.wealth-tabs .btn{font-size:11px}.pill-date input{font-size:16px;width:126px;min-width:0}.pill-date{max-width:160px}.compact-pair{padding:9px 0}.home-wealth .wealth-hero h2{font-size:28px}}
