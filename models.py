@@ -101,3 +101,11 @@ class LoginAttempt(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ip_hash: Mapped[str] = mapped_column(String(64), index=True)
     at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+class GuidePreference(Base):
+    """Per-owner guided experience state, independent of financial records."""
+    __tablename__ = 'guide_preferences'
+    username: Mapped[str] = mapped_column(String(80), primary_key=True)
+    tutorial_status: Mapped[str] = mapped_column(String(16), default='new')
+    tutorial_step: Mapped[int] = mapped_column(Integer, default=0)
+    checklist_hidden: Mapped[bool] = mapped_column(Boolean, default=False)
