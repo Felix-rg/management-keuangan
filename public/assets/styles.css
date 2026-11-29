@@ -253,3 +253,20 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .exchange-record-actions .btn{white-space:normal;min-height:48px;padding:10px 8px}
 .exchange-settings summary{cursor:pointer;font-weight:650;color:#365673;padding:8px 0}
 @media(max-width:680px){#portfolio-panel .exchange-asset-row:not(.exchange-focused){grid-template-columns:minmax(0,1fr) minmax(0,.85fr) 18px;gap:6px}.exchange-market,.exchange-balance,.exchange-settings{padding:15px}}
+
+/* V5.6 contextual guidance and onboarding */
+.guide-card{margin-bottom:16px}
+.guide-card .panel-head{align-items:flex-start;gap:10px}
+.guide-card .panel-head h2{font-size:18px}
+.guide-card .kicker{margin:0 0 6px}
+.guide-progress{margin:15px 0;font-size:12px;color:var(--muted)}
+.guide-step{display:grid;grid-template-columns:28px minmax(0,1fr) 12px;align-items:center;text-align:left;width:100%;gap:10px;padding:13px 0;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink)}
+.guide-step b,.guide-step small{display:block;overflow-wrap:anywhere}
+.guide-step small{font-size:12px;line-height:1.5;color:var(--muted);margin-top:4px}
+.guide-check{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#edf1f5;color:#637287}
+.guide-check.done{background:#e0f3ea;color:#087d59}
+.guide-reopen{margin:0 0 14px}
+.context-help{margin:0 0 14px;background:white;border:1px solid var(--line);border-radius:12px;padding:10px 14px;line-height:1.6}
+.context-help summary{font-size:13px;font-weight:650;cursor:pointer;color:#365673;min-height:26px}
+.context-help p{font-size:13px;color:var(--muted);margin:8px 0 3px}
+@media(max-width:680px){.guide-card .panel-head h2{font-size:16px}.guide-step{min-height:54px}.guide-card .link-button{padding:5px 0}.drawer-grid button{overflow-wrap:anywhere}}
