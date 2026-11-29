@@ -121,12 +121,12 @@ function bindValuation(container,callback){
 async function loadDashboardPortfolio(){
  const panel=$('#dashboard-portfolio'),token=st.csrf;if(!panel)return;
  const active=()=>panel.isConnected&&st.section==='dashboard'&&st.csrf===token;
- const header=()=>panelTitle('Portofolio','<button data-section="portfolio" class="link-button">Lihat detail →</button>');
+ const header=()=>panelTitle('Aset saya','<button data-section="portfolio" class="link-button">Lihat detail →</button>');
  try{
   const p=await api('/portfolio');if(!active())return;
   const t=portfolioTotals(p,'global');
   const tone=t.pnl<0?'amount-neg':t.pnl>0?'amount-pos':'amount-neutral';
-  panel.innerHTML=header()+'<div class="compact-asset-total"><small>'+(t.complete?'Nilai aset tercatat':'Nilai aset diketahui (parsial)')+'</small><strong>'+fmt(t.value)+'</strong><span class="'+tone+'">P/L '+fmt(t.pnl)+(t.complete?'':' (parsial)')+'</span></div><div class="compact-pair"><span>Modal aset</span><b>'+fmt(t.cost)+'</b></div>'+
+  panel.innerHTML=header()+'<div class="compact-asset-total"><small>'+(t.complete?'Nilai aset tercatat':'Nilai aset diketahui (parsial)')+'</small><strong>'+fmt(t.value)+'</strong><span class="'+tone+'">Untung/rugi '+fmt(t.pnl)+(t.complete?'':' (parsial)')+'</span></div><div class="compact-pair"><span>Modal aset</span><b>'+fmt(t.cost)+'</b></div>'+
     (t.rows.filter(r=>Number(r.asset.quantity)>0).map(r=>'<div class="compact-pair"><span>'+esc(r.asset.name)+'</span><b>'+(r.value===null?'Belum dinilai':fmt(r.value))+'</b></div>').join('')||'<p class="muted">Belum ada aset.</p>')+'<p class="muted compact-note">Harga pasar tersimpan. Detail valuasi dan sumber harga tersedia di Portofolio.</p>';
  }catch(e){if(active())panel.innerHTML=header()+'<p class="muted">'+esc(e.message)+'</p>';}
 }
@@ -185,8 +185,7 @@ function finishTour(status){saveGuide({status});closeTour();st.section='dashboar
 async function initGuide(){
  const token=st.csrf;guideReady=false;guideVisible=false;
  try{const state=await api('/preferences/guide');if(token!==st.csrf)return;guideState=state;guideReady=true;if(st.data&&st.section==='dashboard')render();
- if(state.status==='active')showTour(state.step);
- else if(state.status==='new'&&st.data&&!d().transactions.length&&!d().trend.some(m=>Number(m.income)||Number(m.expense)))showTour(0);
+ // Tutorial is opt-in; an unfinished session can be restarted from Help.
  }catch(e){if(token===st.csrf)toast('Preferensi panduan tidak dapat dimuat. Panduan tetap bisa dibuka manual.');}
 }
 function onboarding(){
@@ -217,19 +216,32 @@ const sectionHelp={
 };
 function contextualHelp(section){const hint=sectionHelp[section];return hint?'<details class="context-help"><summary>Cara menggunakan halaman ini</summary><p>'+esc(hint)+'</p></details>':'';}
 
+function homeHint(x){
+ if(guideHidden())return '';
+ const accounts=x.accounts.filter(a=>!a.archived);
+ const hasActivity=x.transactions.length>0||x.trend.some(m=>Number(m.income)||Number(m.expense));
+ let hint=null;
+ if(!accounts.length)hint=['Mulai dari rekening','Catat tempat uangmu disimpan.','accounts','Tambah rekening'];
+ else if(!hasActivity)hint=['Sudah mencatat uang hari ini?','Mulai dari satu transaksi yang sudah terjadi.','transactions','Catat transaksi'];
+ else if(!x.budgets.length)hint=['Bikin batas pengeluaran','Anggaran membantu melihat sisa jatah belanja bulan ini.','budgets','Lihat anggaran'];
+ else if(!x.goals.length)hint=['Punya tujuan tabungan?','Catat target supaya kemajuannya mudah dilihat.','goals','Buat target'];
+ if(!hint)return '';
+ return '<aside class="home-hint"><div><b>'+esc(hint[0])+'</b><p>'+esc(hint[1])+'</p><button class="link-button" data-section="'+hint[2]+'">'+esc(hint[3])+' ›</button></div><button type="button" class="hint-close" data-guide="hide" aria-label="Sembunyikan petunjuk">×</button></aside>';
+}
 function dashboard(){
  const x=d(),s=x.summary,net=s.income-s.expense,accountsOpen=x.accounts.filter(a=>!a.archived);
- const top=titleBlock('Ringkasan keuangan',monthLong(st.month),'OVERVIEW',addBtn('transaction','Catat transaksi'));
- const recent=x.transactions.slice(0,5).map(t=>`<div class="home-tx"><div class="home-tx-icon ${esc(t.kind)}">${t.kind==='income'?'↙':t.kind==='expense'?'↗':'⇄'}</div><div class="home-tx-name"><b>${esc(t.payment_id?t.note:t.kind==='transfer'?'Transfer':cat(t.category_id))}</b><small>${esc(dateLabel(t.tx_date))} · ${esc(acct(t.account_id))}</small></div><strong class="${numClass(t.kind)}">${esc(moneySigned(t))}</strong></div>`).join('');
- return top+onboarding()+`<div class="home-dashboard">
- <section class="home-balance"><div class="home-balance-top"><span>Saldo rekening tercatat</span><button data-section="accounts" class="home-balance-link">Rekening ›</button></div><h2>${fmt(s.balance)}</h2><p>${accountsOpen.length} rekening aktif · saldo seluruh rekening</p><div class="home-flow"><div><small>↙ Pemasukan bulan ini</small><b>${fmt(s.income)}</b></div><div><small>↗ Pengeluaran bulan ini</small><b>${fmt(s.expense)}</b></div></div><div class="home-net"><span>Selisih uang masuk & keluar</span><b>${fmt(net)}</b></div></section>
- <section class="home-shortcuts" aria-label="Akses cepat"><button data-section="planner"><span>◎</span>Rencana</button><button data-section="wealth"><span>◈</span>Kekayaan</button><button data-section="portfolio"><span>◇</span>Aset</button><button data-section="budgets"><span>▤</span>Anggaran</button></section>
- <section class="panel home-wealth" id="dashboard-wealth"><h2>Kekayaan saya</h2><p class="muted">Memuat ringkasan kekayaan...</p></section>
- <section class="panel dashboard-portfolio home-portfolio" id="dashboard-portfolio"><h2>Ringkasan aset</h2><p class="muted">Memuat ringkasan aset...</p></section>
- <section class="panel home-recent">${panelTitle('Transaksi terbaru','<button data-section="transactions" class="link-button">Semua →</button>')}${recent||empty('Belum ada transaksi')}</section>
- <section class="panel home-chart">${panelTitle('Arus kas 6 bulan')}${chart()}</section>
+ const recent=x.transactions.slice(0,4).map(t=>`<div class="home-tx"><div class="home-tx-icon ${esc(t.kind)}">${t.kind==='income'?'↙':t.kind==='expense'?'↗':'⇄'}</div><div class="home-tx-name"><b>${esc(t.payment_id?t.note:t.kind==='transfer'?'Transfer':cat(t.category_id))}</b><small>${esc(dateLabel(t.tx_date))} · ${esc(acct(t.account_id))}</small></div><strong class="${numClass(t.kind)}">${esc(moneySigned(t))}</strong></div>`).join('');
+ const shortcut=(section,label,path)=>'<button data-section="'+section+'"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg></span>'+label+'</button>';
+ return `<header class="home-welcome"><div><small>${esc(monthLong(st.month))}</small><h1>Uangmu, hari ini.</h1></div><button class="home-help" data-guide="tour" aria-label="Panduan penggunaan">?</button></header><div class="home-dashboard experience-home">
+ <section class="home-balance"><div class="home-balance-top"><span>Total saldo rekening</span><button data-section="accounts" class="home-balance-link">Detail ›</button></div><h2>${fmt(s.balance)}</h2><p>${accountsOpen.length} rekening aktif</p><div class="home-flow"><div><small>↙ Uang masuk</small><b>${fmt(s.income)}</b></div><div><small>↗ Uang keluar</small><b>${fmt(s.expense)}</b></div></div><div class="home-net"><span>Selisih bulan ini</span><b>${fmt(net)}</b></div></section>
+ <section class="home-shortcuts" aria-label="Akses cepat">${shortcut('accounts','Rekening','M3 6h18v14H3z M3 10h18 M16 15h3')}${shortcut('budgets','Anggaran','M4 19V5h16v14z M8 9h8 M8 13h5')}${shortcut('goals','Tabungan','M12 3v18 M3 12h18 M5 5l14 14 M19 5 5 19')}${shortcut('portfolio','Aset','M4 18V6 M4 18h16 M7 14l5-5 4 3 4-6')}</section>
+ <div class="home-hint-slot">${homeHint(x)}</div>
+ <section class="panel home-recent">${panelTitle('Aktivitas terbaru','<button data-section="transactions" class="link-button">Lihat semua ›</button>')}${recent||'<div class="home-empty"><p>Belum ada transaksi bulan ini.</p><button class="btn primary" data-new="transaction">Catat transaksi</button></div>'}</section>
+ <section class="panel home-wealth" id="dashboard-wealth"><h2>Kekayaan saya</h2><div class="home-skeleton" role="status" aria-label="Memuat ringkasan kekayaan"><i></i><i></i></div></section>
+ <section class="panel dashboard-portfolio home-portfolio" id="dashboard-portfolio"><h2>Aset saya</h2><div class="home-skeleton" role="status" aria-label="Memuat ringkasan aset"><i></i><i></i></div></section>
+ <section class="panel home-chart">${panelTitle('Uang masuk & keluar')}${chart()}</section>
  <section class="panel home-categories">${panelTitle('Pengeluaran terbesar')}${breakdown()}</section>
- <section class="panel home-accounts">${panelTitle('Akun & saldo','<button data-section="accounts" class="link-button">Kelola →</button>')}${accountsOpen.length?accountsOpen.map(a=>`<div class="summary-strip"><span>${esc(a.name)}<small class="muted"> · ${esc(kindTitle(a.kind))}</small></span><b>${fmt(a.balance)}</b></div>`).join(''):empty('Belum ada akun')}</section></div>`;
+ <section class="panel home-accounts">${panelTitle('Rekening & saldo','<button data-section="accounts" class="link-button">Kelola ›</button>')}${accountsOpen.length?accountsOpen.map(a=>`<div class="summary-strip"><span>${esc(a.name)}<small class="muted"> · ${esc(kindTitle(a.kind))}</small></span><b>${fmt(a.balance)}</b></div>`).join(''):empty('Belum ada rekening')}</section></div>`;
 }
 function tableTransactions(items, editable=true){
  if(!items.length)return empty('Belum ada transaksi di bulan ini');
@@ -393,7 +405,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
   $('#mobile-drawer').addEventListener('click',e=>{if(e.target.id==='mobile-drawer')$('#mobile-drawer').classList.add('hidden');});
   document.body.addEventListener('click',async e=>{
     const target=e.target.closest('button');if(!target || target.disabled)return;
-    if(target.dataset.guide){if(target.dataset.guide==='tour'){showTour(0);return;}setGuideHidden(target.dataset.guide==='hide');st.section='dashboard';render();return;}
+    if(target.dataset.guide){if(target.dataset.guide==='tour'){showTour(guideState.status==='active'?guideState.step:0);return;}setGuideHidden(target.dataset.guide==='hide');st.section='dashboard';render();return;}
     if(target.dataset.section){if($('#guide-dialog')?.open){saveGuide({status:'skipped'});closeTour();}st.section=target.dataset.section;st.filter='';$('#mobile-drawer').classList.add('hidden');render();window.scrollTo({top:0,behavior:'smooth'});}
     if(target.dataset.new)modalOpen(target.dataset.new,target.dataset.new==='budget'?{month:st.month}:{});
     if(target.dataset.edit){const [entity,id]=target.dataset.edit.split(':'); const prop={transaction:'transactions',account:'accounts',category:'categories',budget:'budgets',goal:'goals',debt:'debts',recurring:'recurring'}[entity]; modalOpen(entity,find(prop,id),Number(id));}
