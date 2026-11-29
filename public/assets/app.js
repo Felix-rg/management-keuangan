@@ -527,7 +527,7 @@ async function loadPortfolio(){
   '<h2>Catat kepemilikan</h2><form id="holding-form"><label>Aset<select name="asset_id" required>'+p.assets.map(a=>'<option value="'+Number(a.id)+'">'+esc(a.name)+'</option>').join('')+'</select></label><label>Rekening referensi<select name="account_id" required>'+d().accounts.map(a=>'<option value="'+Number(a.id)+'">'+esc(a.name)+'</option>').join('')+'</select></label><label>Jumlah unit<input name="quantity" type="number" min="0.000000000001" step="any" required></label><label>Metode pencatatan<select name="purchase_mode"><option value="total">Total pembelian aktual</option><option value="unit">Harga beli per unit</option></select></label><label>Harga pasar terakhir<input name="market_reference" readonly></label><label>Harga beli per unit (IDR)<input name="purchase_price" type="number" min="0.00000001" step="any" inputmode="decimal"></label><label>Total pembelian sebelum biaya<input name="gross_idr" type="number" min="1" step="1" required></label><label>Biaya transaksi tambahan (IDR)<input name="fee_idr" type="number" min="0" step="1" value="0" required></label><p id="holding-cost-preview" class="muted"></p><label>Tanggal<input name="trade_date" type="date" value="'+jakarta()+'" required></label><label><input type="checkbox" name="affects_cash"> Kurangi saldo rekening (hanya jika belum pernah dicatat)</label><button class="btn primary">Simpan kepemilikan</button></form>'+
   '<h2>Harga manual</h2><form id="quote-form"><label>Aset<select name="asset_id" required>'+p.assets.map(a=>'<option value="'+Number(a.id)+'">'+esc(a.name)+'</option>').join('')+'</select></label><label>Harga per unit (IDR)<input name="unit_price_idr" type="number" min="0.00000001" step="any" required></label><button class="btn primary">Simpan harga</button></form>';
   const valuationContainer=panel.querySelector('#portfolio-valuation-summary');
-  function paintValuation(){valuationContainer.innerHTML=valuationSummary(p);bindValuation(valuationContainer,paintValuation);}
+  function paintValuation(){valuationContainer.innerHTML=valuationSummary(p);bindValuation(valuationContainer,paintValuation);for(const card of panel.querySelectorAll('.exchange-asset-row'))card.paintExchangeDetail?.();}
   bindValuation(valuationContainer,paintValuation);
   const liveStatus=document.createElement('p');liveStatus.className='muted';liveStatus.textContent='Emas spot diperiksa setiap 60 detik selama halaman aktif.';panel.querySelector('#refresh-spot').parentElement.after(liveStatus);
   const cards=panel.querySelectorAll('.summary-strip');
@@ -544,7 +544,7 @@ async function loadPortfolio(){
     selectedPeriod=period;
     const request=++chartRequest;
     let chart=card.querySelector('.market-chart');
-    if(!chart){chart=document.createElement('section');chart.className='price-history market-chart';(card.querySelector('.asset-detail')||card).append(chart);}
+    if(!chart){chart=document.createElement('section');chart.className='price-history market-chart';const screen=card.querySelector('.exchange-detail');if(screen)screen.querySelector('.exchange-market').after(chart);else card.append(chart);}
     chart.replaceChildren();
     const controls=document.createElement('div');controls.className='history-periods';
     for(const [key,label] of [['1d','1H'],['7d','7H'],['30d','1B']]){
@@ -612,19 +612,43 @@ async function loadPortfolio(){
    const toggle=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Catat atau perbarui valuasi penyedia';toggle.append(summary,form);providerBox.append(toggle);
    if(pv){const clear=document.createElement('button');clear.type='button';clear.className='btn ghost';clear.textContent='Hapus valuasi penyedia';clear.onclick=async()=>{if(!confirm('Hapus laporan valuasi manual? Transaksi tetap tersimpan.'))return;clear.disabled=true;try{await api('/portfolio/assets/'+a.id+'/provider-value',{method:'DELETE'});await loadPortfolio();}catch(e){toast(e.message);clear.disabled=false;}};providerBox.append(clear);}
    actions.append(edit,del,history);card.append(actions,providerBox);
-   // Keep the original first two children for the live price update routine.
    const assetInfo=card.children[0],assetValue=card.children[1];
-   card.classList.add('compact-asset-card');
-   const mark=document.createElement('span');mark.className='pf-asset-mark '+(a.kind==='gold'?'gold':a.kind==='crypto'?'crypto':'other');mark.textContent=a.kind==='gold'?'Au':a.kind==='crypto'?'◇':'▣';mark.setAttribute('aria-hidden','true');assetInfo.prepend(mark);
-
-   const detail=document.createElement('details');detail.className='asset-detail';
-   const trigger=document.createElement('summary');trigger.textContent='Lihat detail aset';
-   detail.append(trigger);
-   const paragraphs=Array.from(assetInfo.querySelectorAll('p'));
-   // Keep quantity/modal line visible; collapse technical price information using CSS.
-   card.append(detail);
-   detail.append(actions,providerBox);
-   detail.addEventListener('toggle',()=>{card.classList.toggle('expanded',detail.open);if(!detail.open){const chart=card.querySelector('.market-chart');if(chart){chartRequest++;chart.remove();}}});
+   card.classList.add('compact-asset-card','exchange-asset-row');
+   const mark=document.createElement('span');mark.className='pf-asset-mark '+(a.kind==='gold'?'gold':'other');mark.textContent=a.kind==='gold'?'Au':'◇';mark.setAttribute('aria-hidden','true');assetInfo.prepend(mark);
+   const open=document.createElement('button');open.type='button';open.className='exchange-open';open.setAttribute('aria-label','Buka detail '+a.name);open.textContent='›';card.append(open);
+   const detail=document.createElement('section');detail.className='asset-detail exchange-detail';detail.hidden=true;
+   const back=document.createElement('button');back.type='button';back.className='btn ghost exchange-back';back.textContent='← Semua aset';
+   const hero=document.createElement('div');hero.className='exchange-market';
+   const balance=document.createElement('div');balance.className='exchange-balance';
+   const controls=document.createElement('div');controls.className='exchange-record-actions';
+   const record=document.createElement('button');record.type='button';record.className='btn primary';record.textContent='+ Catat kepemilikan';
+   const journal=document.createElement('button');journal.type='button';journal.className='btn ghost';journal.textContent='Riwayat catatan';
+   controls.append(record,journal);
+   const settings=document.createElement('details');settings.className='exchange-settings';const settingsSummary=document.createElement('summary');settingsSummary.textContent='Informasi & pengelolaan aset';settings.append(settingsSummary,actions,providerBox);
+   history.hidden=true;
+   detail.append(back,hero,balance,controls,settings);card.append(detail);
+   function paintDetail(){
+    const row=portfolioTotals(p).rows.find(r=>r.asset.id===a.id);if(!row)return;
+    const fresh=row.asset,unit=fresh.kind==='gold'?'gram':'unit';
+    hero.innerHTML='<div class="exchange-symbol">'+esc(fresh.name)+' <small>'+esc(fresh.symbol)+' / IDR</small></div><small>Harga pasar per '+unit+'</small><h2>'+(fresh.unit_price_idr==null?'Belum tersedia':fmt(Math.round(Number(fresh.unit_price_idr))))+'</h2><p>'+esc(fresh.quote_source||'Harga manual')+(fresh.quote_stale?' · Harga lama':'')+(fresh.quote_at?' · '+esc(new Date(fresh.quote_at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})):'')+'</p>';
+    balance.innerHTML='<small>Kepemilikan tercatat</small><h2>'+esc(fresh.quantity)+' <small>'+unit+'</small></h2><small>Nilai saldo · '+esc(row.source)+'</small><h3>'+(row.value===null?'Belum dinilai':fmt(row.value))+'</h3><div class="compact-pair"><span>Total modal</span><b>'+fmt(row.cost)+'</b></div><div class="compact-pair"><span>P/L belum terealisasi</span><b class="'+(row.pnl===null?'':row.pnl<0?'amount-neg':'amount-pos')+'">'+(row.pnl===null?'—':fmt(row.pnl))+'</b></div><div class="compact-pair"><span>Harga beli rata-rata / '+unit+'</span><b>'+(fresh.average_cost_idr==null?'—':fmt(Math.round(Number(fresh.average_cost_idr))))+'</b></div>';
+   }
+   card.paintExchangeDetail=paintDetail;
+   function enterDetail(){
+    for(const el of Array.from(sections.overview.children))el.hidden=el!==card;
+    card.classList.add('exchange-focused');detail.hidden=false;nav.hidden=true;
+    paintDetail();showHistory(selectedPeriod);window.scrollTo(0,0);
+   }
+   function leaveDetail(){
+    chartRequest++;card.querySelector('.market-chart')?.remove();detail.hidden=true;card.classList.remove('exchange-focused');
+    for(const el of Array.from(sections.overview.children))el.hidden=false;
+    nav.hidden=false;
+   }
+   open.onclick=enterDetail;assetInfo.onclick=enterDetail;assetValue.onclick=enterDetail;
+   back.onclick=()=>{leaveDetail();window.scrollTo(0,0);};
+   record.onclick=()=>{leaveDetail();switchPortfolioTab('record');hf.elements.asset_id.value=String(a.id);updateHolding();hf.scrollIntoView({block:'start'});};
+   journal.onclick=()=>{leaveDetail();switchPortfolioTab('history');};
+   paintDetail();
 
   });
   if(portfolioLiveTimer!==null)clearInterval(portfolioLiveTimer);
@@ -645,7 +669,7 @@ async function loadPortfolio(){
      const priceLine=card.children[0]?.querySelectorAll('p')[2];
      if(priceLine)priceLine.textContent='Harga: '+(a.unit_price_idr===null?'Belum tersedia':fmt(Math.round(Number(a.unit_price_idr))))+' · '+(a.quote_source||'')+' '+(a.quote_at?new Date(a.quote_at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB':'')+(a.quote_stale?' · Harga lama':'');
      const value=card.children[1];if(value){value.replaceChildren(document.createTextNode(a.market_value_idr===null?'Belum dinilai':fmt(a.market_value_idr)));const pl=document.createElement('p');pl.textContent='P/L: '+(a.unrealized_idr===null?'—':fmt(a.unrealized_idr))+(a.return_pct===null?'':' ('+a.return_pct+'%)');value.append(pl);}
-     if(result.updated)card.refreshOpenHistory?.();
+     card.paintExchangeDetail?.();if(result.updated)card.refreshOpenHistory?.();
     }
     if(manual)toast(result.updated?'Harga spot diperbarui':'Harga sumber belum berubah');
    }catch(e){if(panel.isConnected){liveStatus.textContent='Pembaruan gagal: '+e.message+' · Harga terakhir dipertahankan.';if(manual)toast(e.message);}}
