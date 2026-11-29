@@ -623,10 +623,25 @@ async function loadPortfolio(){
    const controls=document.createElement('div');controls.className='exchange-record-actions';
    const record=document.createElement('button');record.type='button';record.className='btn primary';record.textContent='+ Catat kepemilikan';
    const journal=document.createElement('button');journal.type='button';journal.className='btn ghost';journal.textContent='Riwayat catatan';
-   controls.append(record,journal);
+   const disposal=document.createElement('button');disposal.type='button';disposal.className='btn ghost';disposal.textContent='Catat aset keluar';
+   const disposalForm=document.createElement('form');disposalForm.hidden=true;disposalForm.className='exchange-disposal';
+   disposalForm.innerHTML='<p class="muted">Catat pelepasan yang sudah terjadi di luar aplikasi. Tidak menjalankan transaksi.</p><label>Jumlah aset keluar<input name="quantity" type="number" min="0.000000000001" step="any" required></label><label>Nominal penerimaan sebelum biaya (Rp)<input name="gross_idr" type="number" min="1" step="1" required></label><label>Biaya (Rp)<input name="fee_idr" type="number" min="0" step="1" value="0" required></label><label>Tanggal<input name="trade_date" type="date" max="'+jakarta()+'" value="'+jakarta()+'" required></label><label>Rekening referensi<select name="account_id" required>'+d().accounts.filter(x=>!x.archived).map(x=>'<option value="'+Number(x.id)+'">'+esc(x.name)+'</option>').join('')+'</select></label><label><input type="checkbox" name="affects_cash"> Tambah saldo rekening hanya jika penerimaan belum tercatat</label><p role="status"></p><button type="submit" class="btn primary">Simpan catatan keluar</button>';
+   const grossRp=rupiahField(disposalForm.elements.gross_idr,1),feeRp=rupiahField(disposalForm.elements.fee_idr);
+   const disposalKey=crypto.randomUUID();
+   disposal.onclick=()=>{disposalForm.hidden=!disposalForm.hidden;};
+   disposalForm.onsubmit=async e=>{
+    e.preventDefault();const button=disposalForm.querySelector('[type=submit]'),status=disposalForm.querySelector('[role=status]');
+    const gross=grossRp.get(),fee=feeRp.get();
+    if(!Number.isSafeInteger(gross)||!Number.isSafeInteger(fee)||fee>gross){status.textContent='Periksa nominal dan biaya.';return;}
+    if(!confirm('Simpan catatan pelepasan aset yang sudah terjadi?'))return;
+    button.disabled=true;
+    try{await api('/portfolio/disposals',{method:'POST',body:JSON.stringify({asset_id:a.id,account_id:disposalForm.elements.account_id.value,quantity:disposalForm.elements.quantity.value,gross_idr:gross,fee_idr:fee,trade_date:disposalForm.elements.trade_date.value,affects_cash:disposalForm.elements.affects_cash.checked,request_key:disposalKey})});toast('Catatan aset keluar tersimpan');if(panel.isConnected)await load();}
+    catch(err){status.textContent=err.message;}finally{button.disabled=false;}
+   };
+   controls.append(record,disposal,journal);
    const settings=document.createElement('details');settings.className='exchange-settings';const settingsSummary=document.createElement('summary');settingsSummary.textContent='Informasi & pengelolaan aset';settings.append(settingsSummary,actions,providerBox);
    history.hidden=true;
-   detail.append(back,hero,balance,controls,settings);card.append(detail);
+   detail.append(back,hero,balance,controls,disposalForm,settings);card.append(detail);
    function paintDetail(){
     const row=portfolioTotals(p).rows.find(r=>r.asset.id===a.id);if(!row)return;
     const fresh=row.asset,unit=fresh.kind==='gold'?'gram':'unit';
@@ -710,17 +725,17 @@ async function loadPortfolio(){
     const data=await api('/portfolio/holdings');
     if(!holdingHistory.isConnected)return;
     list.replaceChildren();
-    if(!data.holdings.length){list.textContent='Belum ada pembelian aset.';return;}
+    if(!data.holdings.length){list.textContent='Belum ada catatan aset.';return;}
     for(const t of data.holdings){
      const asset=p.assets.find(a=>Number(a.id)===Number(t.asset_id));
      const card=document.createElement('div');card.className='summary-strip';
      const details=document.createElement('div');
-     const title=document.createElement('b');title.textContent=(asset?.name||'Aset')+' · '+dateLabel(t.trade_date);details.append(title);
-     for(const line of ['Jumlah: '+t.quantity,'Modal: '+fmt(Number(t.gross_idr)+Number(t.fee_idr||0)),'Harga beli per unit: '+fmt(Math.round(Number(t.purchase_unit_price_idr))),'Rekening: '+acct(t.account_id)+' · '+(t.affects_cash?'Saldo dikurangi':'Tanpa perubahan saldo')]){
+     const title=document.createElement('b');title.textContent=(asset?.name||'Aset')+' · '+(t.side==='sell'?'Keluar':'Masuk')+' · '+dateLabel(t.trade_date);details.append(title);
+     for(const line of ['Jumlah: '+t.quantity,(t.side==='sell'?'Penerimaan bersih: '+fmt(Number(t.gross_idr)-Number(t.fee_idr||0)):'Modal: '+fmt(Number(t.gross_idr)+Number(t.fee_idr||0))),'Nominal per unit: '+fmt(Math.round(Number(t.purchase_unit_price_idr))),'Rekening: '+acct(t.account_id)+' · '+(t.affects_cash?(t.side==='sell'?'Saldo ditambah':'Saldo dikurangi'):'Tanpa perubahan saldo')]){
       const label=document.createElement('p');label.textContent=line;details.append(label);
      }
      card.append(details);
-     if(t.side==='buy'){
+     if(t.side==='buy'&&!data.holdings.some(x=>x.asset_id===t.asset_id&&x.side==='sell')){
       const actions=document.createElement('div');actions.className='portfolio-actions';
       const edit=document.createElement('button');edit.type='button';edit.className='btn ghost';edit.textContent='Edit pembelian';
       edit.onclick=()=>{
