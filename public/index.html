@@ -61,7 +61,7 @@
 
     <div class="main-shell">
       <header class="topbar">
-        <div class="breadcrumb">WORKSPACE <span>/</span> <b id="breadcrumb-label">Ringkasan</b></div>
+        <div class="breadcrumb"><span class="workspace-prefix">WORKSPACE /</span> <b id="breadcrumb-label">Ringkasan</b></div>
         <div class="topbar-actions">
           <div class="pill-date"><span>◷</span><input aria-label="Pilih bulan" type="month" id="month-picker"></div>
           <button class="btn primary quick-add" id="quick-add">＋ <span>Catat transaksi</span></button>
@@ -91,11 +91,11 @@
       </div>
     </div>
     <nav class="mobile-nav" aria-label="Menu cepat">
-      <button data-section="dashboard"><span>▤</span>Beranda</button>
-      <button data-section="transactions"><span>⇄</span>Transaksi</button>
-      <button id="mobile-add" class="mobile-add"><span>＋</span></button>
-      <button data-section="budgets"><span>◫</span>Budget</button>
-      <button id="mobile-menu"><span>☰</span>Menu</button>
+      <button data-section="dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3z"/><path d="M9 20v-7h6v7"/></svg>Beranda</button>
+      <button data-section="transactions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4"/></svg>Transaksi</button>
+      <button id="mobile-add" class="mobile-add" aria-label="Catat transaksi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button data-section="wealth"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M5 16l5-5 4 3 6-9m-5 0h5v5"/></svg>Kekayaan</button>
+      <button id="mobile-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Menu</button>
     </nav>
   </div>
 
