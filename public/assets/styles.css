@@ -226,3 +226,30 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 #portfolio-panel .pf-record{width:100%;min-height:48px}
 #portfolio-panel .portfolio-tab-panel>form,#portfolio-panel .portfolio-tab-panel>.receipt-import{background:white}
 @media(max-width:680px){#portfolio-panel .pf-hero{padding:19px}#portfolio-panel .compact-asset-card{padding:12px}#portfolio-panel .portfolio-tabs .btn{font-size:11px}.pf-surface{padding:14px}.pf-hero-bottom b{overflow-wrap:anywhere;text-align:right}}
+
+/* V5.4 asset detail: market-style display for recorded ownership */
+#portfolio-panel [hidden]{display:none!important}
+#portfolio-panel .exchange-asset-row{position:relative;grid-template-columns:minmax(0,1fr) minmax(0,.8fr) 24px;align-items:center}
+.exchange-asset-row>div:first-child,.exchange-asset-row>div:nth-child(2){cursor:pointer}
+.exchange-open{background:transparent;border:0;color:#637287;font-size:24px;min-height:44px;padding:0}
+#portfolio-panel .exchange-asset-row:not(.exchange-focused)>div:first-child>p:not(:first-of-type){display:none}
+#portfolio-panel .exchange-asset-row.exchange-focused{display:block;padding:0;border:0;background:transparent}
+#portfolio-panel .exchange-focused>div,#portfolio-panel .exchange-focused>.exchange-open{display:none}
+#portfolio-panel .exchange-detail{display:grid;gap:12px;padding:0;border:0;margin:0;min-width:0}
+#portfolio-panel .exchange-detail>*{margin:0;min-width:0}
+.exchange-back{justify-self:start}
+.exchange-market,.exchange-balance,.exchange-settings{background:white;border:1px solid var(--line);padding:18px;border-radius:18px}
+.exchange-symbol{font-size:19px;font-weight:750;margin-bottom:20px;overflow-wrap:anywhere}
+.exchange-symbol small{display:block;color:var(--muted);font-size:12px;margin-top:5px}
+.exchange-market>small,.exchange-balance>small{color:var(--muted);font-size:12px}
+#portfolio-panel .exchange-market h2,#portfolio-panel .exchange-balance h2{font-size:clamp(26px,5vw,36px);margin:7px 0;letter-spacing:-.7px;overflow-wrap:anywhere}
+.exchange-balance h2 small{font-size:14px;color:var(--muted)}
+.exchange-balance h3{font-size:23px;margin:6px 0 16px;overflow-wrap:anywhere}
+#portfolio-panel .exchange-detail .market-chart{background:#101e30;color:#d8b45c;padding:16px;border-radius:18px;border:0;margin:0}
+#portfolio-panel .exchange-detail .market-chart p{color:#c2cddd;font-size:11px;line-height:1.6}
+#portfolio-panel .exchange-detail .market-chart .history-periods .btn.ghost{background:#223247;color:white;border-color:#34455b}
+#portfolio-panel .exchange-detail .market-chart svg{max-height:260px}
+.exchange-record-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.exchange-record-actions .btn{white-space:normal;min-height:48px;padding:10px 8px}
+.exchange-settings summary{cursor:pointer;font-weight:650;color:#365673;padding:8px 0}
+@media(max-width:680px){#portfolio-panel .exchange-asset-row:not(.exchange-focused){grid-template-columns:minmax(0,1fr) minmax(0,.85fr) 18px;gap:6px}.exchange-market,.exchange-balance,.exchange-settings{padding:15px}}
