@@ -24,11 +24,12 @@ async function api(path, options={}) {
   return data;
 }
 function toast(message) { const t=$('#toast'); t.textContent=message;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),3700); }
-function showAuth(){ valuationBasis='global';loadGeneration++;loadedMonth=null;st.csrf='';st.data=null;$('#mobile-drawer').classList.add('hidden');$('#auth-screen').classList.remove('hidden');$('#workspace').classList.add('hidden'); }
+function showAuth(){ closeTour();guideVisible=false;guideState={status:'new',step:0,hidden:false};valuationBasis='global';loadGeneration++;loadedMonth=null;st.csrf='';st.data=null;$('#mobile-drawer').classList.add('hidden');$('#auth-screen').classList.remove('hidden');$('#workspace').classList.add('hidden'); }
 function showWork(){ $('#auth-screen').classList.add('hidden');$('#workspace').classList.remove('hidden');$('#side-username').textContent=st.user; }
 async function enter(){
   showWork(); $('#month-picker').value=st.month;
   await load();
+  if(st.csrf)void initGuide();
   if(st.csrf)void api('/recurring/process',{method:'POST'}).then(r=>{if(r.processed&&st.csrf)return load();}).catch(e=>toast('Berulang: '+e.message));
 }
 let loadGeneration=0;
@@ -155,10 +156,39 @@ async function loadDashboardWealth(){
 }
 
 
-let guideVisible=false;
-function guideKey(){return 'km-guide-v56:'+st.user;}
-function guideHidden(){try{return localStorage.getItem(guideKey())==='hidden';}catch(e){return false;}}
-function setGuideHidden(hidden){try{localStorage.setItem(guideKey(),hidden?'hidden':'shown');}catch(e){}guideVisible=!hidden;}
+let guideVisible=false,guideState={status:'new',step:0,hidden:false},guideQueue=Promise.resolve(),guideReady=false;
+function guideHidden(){return guideState.hidden;}
+function saveGuide(patch){
+ guideState={...guideState,...patch};const payload={...guideState},token=st.csrf;
+ guideQueue=guideQueue.catch(()=>{}).then(async()=>{if(token!==st.csrf||!token)return;try{await api('/preferences/guide',{method:'PUT',body:JSON.stringify(payload)});}catch(e){toast('Preferensi panduan belum tersimpan: '+e.message);}});
+}
+function setGuideHidden(hidden){guideVisible=!hidden;saveGuide({hidden});}
+const tourSteps=[
+ ['Beranda','Lihat saldo rekening, uang masuk, dan uang keluar.','dashboard','.home-balance'],
+ ['Rekening','Catat tempat menyimpan uang dan saldo awal yang benar-benar dimiliki.','accounts','.page-header'],
+ ['Transaksi','Catat uang masuk, keluar, atau perpindahan antar rekening sendiri.','transactions','.page-header'],
+ ['Anggaran','Buat batas pengeluaran sesuai kebutuhan.','budgets','.page-header'],
+ ['Kekayaan','Lihat rangkuman aset, piutang, dan utang yang sudah tercatat.','wealth','.page-header'],
+ ['Menu lainnya','Fitur lainnya tersedia di menu. Panduan dapat dibuka ulang dari Pengaturan.','dashboard','.home-shortcuts']
+];
+function clearTourHighlight(){document.querySelectorAll('.tour-highlight').forEach(el=>el.classList.remove('tour-highlight'));}
+function closeTour(){clearTourHighlight();const dialog=$('#guide-dialog');if(dialog?.open)dialog.close();}
+function showTour(index){
+ if(!st.csrf||!st.data)return;
+ const i=Math.max(0,Math.min(tourSteps.length-1,index)),step=tourSteps[i];
+ st.section=step[2];st.filter='';$('#mobile-drawer').classList.add('hidden');render();
+ clearTourHighlight();const target=$('#content').querySelector(step[3]);target?.classList.add('tour-highlight');target?.scrollIntoView({block:'center',behavior:'auto'});
+ const dialog=$('#guide-dialog');$('#guide-title').textContent=step[0];$('#guide-description').textContent=step[1];$('#guide-count').textContent='Langkah '+(i+1)+' dari '+tourSteps.length;$('#guide-progress').value=i+1;$('#guide-prev').disabled=i===0;$('#guide-next').textContent=i===tourSteps.length-1?'Selesai':'Lanjut';
+ saveGuide({status:'active',step:i});if(!dialog.open)dialog.show();
+}
+function finishTour(status){saveGuide({status});closeTour();st.section='dashboard';render();window.scrollTo(0,0);}
+async function initGuide(){
+ const token=st.csrf;guideReady=false;guideVisible=false;
+ try{const state=await api('/preferences/guide');if(token!==st.csrf)return;guideState=state;guideReady=true;if(st.data&&st.section==='dashboard')render();
+ if(state.status==='active')showTour(state.step);
+ else if(state.status==='new'&&st.data&&!d().transactions.length&&!d().trend.some(m=>Number(m.income)||Number(m.expense)))showTour(0);
+ }catch(e){if(token===st.csrf)toast('Preferensi panduan tidak dapat dimuat. Panduan tetap bisa dibuka manual.');}
+}
 function onboarding(){
  const x=d(),hasAccount=x.accounts.some(a=>!a.archived);
  const steps=[
@@ -168,8 +198,8 @@ function onboarding(){
   [x.goals.length>0,'Buat target tabungan','Catat tujuan dan nominal yang ingin dikumpulkan.','goals']
  ];
  const count=steps.filter(x=>x[0]).length;
- if(!guideVisible&&(guideHidden()||count===steps.length))return '<button class="btn ghost sm guide-reopen" data-guide="show">? Panduan penggunaan</button>';
- return '<section class="panel guide-card"><div class="panel-head"><div><p class="kicker">MULAI DI SINI</p><h2>Siapkan pencatatan keuangan</h2></div><button class="link-button" data-guide="hide">Sembunyikan</button></div><p class="muted">Empat langkah sederhana. Status mengikuti catatan yang tersedia pada bulan pilihan.</p><div class="guide-progress"><span>'+count+' dari '+steps.length+' langkah terdeteksi</span><div class="progress-track"><div class="progress-fill" style="width:'+count/steps.length*100+'%"></div></div></div>'+steps.map(([done,label,desc,section])=>'<button class="guide-step" data-section="'+section+'"><span class="guide-check '+(done?'done':'')+'">'+(done?'✓':'○')+'</span><span><b>'+esc(label)+'</b><small>'+esc(desc)+'</small></span><span aria-hidden="true">›</span></button>').join('')+'</section>';
+ if(!guideVisible&&(guideHidden()||count===steps.length))return '<button class="btn ghost sm guide-reopen" data-guide="tour">? Panduan penggunaan</button>';
+ return '<section class="panel guide-card"><div class="panel-head"><div><p class="kicker">MULAI DI SINI</p><h2>Siapkan pencatatan keuangan</h2></div><div class="guide-actions"><button class="link-button" data-guide="tour">Tutorial</button><button class="link-button" data-guide="hide">Sembunyikan</button></div></div><p class="muted">Empat langkah sederhana. Status mengikuti catatan yang tersedia pada bulan pilihan.</p><div class="guide-progress"><span>'+count+' dari '+steps.length+' langkah terdeteksi</span><div class="progress-track"><div class="progress-fill" style="width:'+count/steps.length*100+'%"></div></div></div>'+steps.map(([done,label,desc,section])=>'<button class="guide-step" data-section="'+section+'"><span class="guide-check '+(done?'done':'')+'">'+(done?'✓':'○')+'</span><span><b>'+esc(label)+'</b><small>'+esc(desc)+'</small></span><span aria-hidden="true">›</span></button>').join('')+'</section>';
 }
 const sectionHelp={
  accounts:'Rekening adalah tempat uang disimpan, misalnya tunai, bank atau dompet digital. Saldo awal adalah jumlah sebelum mulai mencatat.',
@@ -248,7 +278,7 @@ function reports(){
  `<div class="metrics">${metric('Pemasukan',s.income,'Bulan laporan','↗')}${metric('Pengeluaran',s.expense,'Bulan laporan','↘')}${metric('Net cashflow',net,'Pemasukan − pengeluaran','⇌')}${metric('Saldo keseluruhan',s.balance,'Semua akun','▣')}</div><div class="grid-2"><div class="panel">${panelTitle('Tren enam bulan')}${chart()}</div><div class="panel">${panelTitle('Ringkasan laporan')}<div class="summary-strip"><span>Jumlah transaksi bulan ini</span><b>${x.transaction_count}</b></div><div class="summary-strip"><span>Cashflow bersih</span><b class="${net>=0?'amount-pos':'amount-neg'}">${fmt(net)}</b></div><div class="summary-strip"><span>Rasio sisa pemasukan</span><b>${rate}%</b></div><div class="summary-strip"><span>Kategori pengeluaran aktif</span><b>${x.expense_by_category.filter(c=>c.category_id).length}</b></div></div></div><section class="panel">${panelTitle('Rincian pengeluaran per kategori')}${breakdown()}</section>`;
 }
 function settings(){
- return titleBlock('Pengaturan','Kelola keamanan dan cadangan data pribadi.','SETTINGS')+'<section class="panel guide-card"><h2>Butuh panduan?</h2><p class="muted">Buka kembali langkah persiapan dan pengenalan fitur.</p><button class="btn ghost" data-guide="show">Buka panduan</button></section>'+
+ return titleBlock('Pengaturan','Kelola keamanan dan cadangan data pribadi.','SETTINGS')+'<section class="panel guide-card"><h2>Butuh panduan?</h2><p class="muted">Buka kembali langkah persiapan dan pengenalan fitur.</p><button class="btn ghost" data-guide="tour">Jalankan tutorial</button></section>'+
  `<div class="panel narrow"><h2>Data & keamanan</h2><p class="muted">Semua catatan ada di database Neon PostgreSQL. Kode GitHub tidak berisi password atau koneksi database.</p><div class="summary-strip"><div><b>Cadangan JSON</b><div class="subtle">Unduh seluruh isi database tanpa Excel/Spreadsheet.</div></div><button class="btn ghost sm" id="download-backup">Unduh backup</button></div><div class="summary-strip"><div><b>Keamanan akun</b><div class="subtle">Ganti APP_PASSWORD melalui Environment Variables Vercel.</div></div><span class="badge income">Login aktif</span></div><div class="summary-strip"><div><b>Keluar dari akun</b><div class="subtle">Hapus sesi login pada perangkat ini.</div></div><button class="btn danger sm" id="logout">Logout</button></div></div><div class="info-box warning-box" style="margin-top:20px">Penting: file backup JSON berisi riwayat keuangan pribadi. Simpan secara aman. Backup belum memiliki tombol restore otomatis. Hindari mengunggahnya ke GitHub publik.</div>`;
 }
 function monthLong(m){ return new Date(m+'-01T12:00:00').toLocaleDateString('id-ID',{month:'long',year:'numeric'}); }
@@ -343,6 +373,10 @@ function download(name,data){const a=document.createElement('a'),url=URL.createO
 
 window.addEventListener('DOMContentLoaded',async()=>{
   $('#month-picker').value=st.month;
+  $('#guide-prev').onclick=()=>showTour(guideState.step-1);
+  $('#guide-next').onclick=()=>guideState.step===tourSteps.length-1?finishTour('done'):showTour(guideState.step+1);
+  $('#guide-skip').onclick=()=>finishTour('skipped');
+  $('#guide-dialog').addEventListener('cancel',e=>{e.preventDefault();finishTour('skipped');});
   $('#login-form').addEventListener('submit',async e=>{
     e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;
     $('#login-error').textContent='';
@@ -359,8 +393,8 @@ window.addEventListener('DOMContentLoaded',async()=>{
   $('#mobile-drawer').addEventListener('click',e=>{if(e.target.id==='mobile-drawer')$('#mobile-drawer').classList.add('hidden');});
   document.body.addEventListener('click',async e=>{
     const target=e.target.closest('button');if(!target || target.disabled)return;
-    if(target.dataset.guide){setGuideHidden(target.dataset.guide==='hide');st.section='dashboard';render();return;}
-    if(target.dataset.section){st.section=target.dataset.section;st.filter='';$('#mobile-drawer').classList.add('hidden');render();window.scrollTo({top:0,behavior:'smooth'});}
+    if(target.dataset.guide){if(target.dataset.guide==='tour'){showTour(0);return;}setGuideHidden(target.dataset.guide==='hide');st.section='dashboard';render();return;}
+    if(target.dataset.section){if($('#guide-dialog')?.open){saveGuide({status:'skipped'});closeTour();}st.section=target.dataset.section;st.filter='';$('#mobile-drawer').classList.add('hidden');render();window.scrollTo({top:0,behavior:'smooth'});}
     if(target.dataset.new)modalOpen(target.dataset.new,target.dataset.new==='budget'?{month:st.month}:{});
     if(target.dataset.edit){const [entity,id]=target.dataset.edit.split(':'); const prop={transaction:'transactions',account:'accounts',category:'categories',budget:'budgets',goal:'goals',debt:'debts',recurring:'recurring'}[entity]; modalOpen(entity,find(prop,id),Number(id));}
     if(target.dataset.delete){const [entity,id]=target.dataset.delete.split(':');target.disabled=true;try{await removeEntity(entity,Number(id));}finally{target.disabled=false;}}
