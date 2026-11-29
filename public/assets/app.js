@@ -540,6 +540,19 @@ async function loadPortfolio(){
    del.onclick=async()=>{if(!confirm('Hapus aset '+a.name+'? Aset dengan transaksi tidak dapat dihapus.'))return;del.disabled=true;try{await api('/portfolio/assets/'+a.id,{method:'DELETE'});await loadPortfolio();}catch(e){toast(e.message);}finally{del.disabled=false;}};
    const history=document.createElement('button');history.className='btn ghost';history.textContent='Grafik harga';
    let selectedPeriod='1d', chartRequest=0;
+   const historyCache=new Map(),historyPending=new Map();
+   async function fetchHistory(period,market){
+    const cached=historyCache.get(period);if(cached&&Date.now()-cached.at<60000)return cached.data;
+    if(historyPending.has(period))return historyPending.get(period);
+    const promise=(async()=>{
+     let result,fallback=false;
+     try{result=await api('/portfolio/assets/'+a.id+(market?'/market-history':'/history')+'?period='+period);}
+     catch(err){if(!market)throw err;result=await api('/portfolio/assets/'+a.id+'/history?period='+period);fallback=true;}
+     if(!Array.isArray(result.history))throw Error('Format riwayat harga tidak valid');
+     const data={result,fallback};historyCache.set(period,{at:Date.now(),data});return data;
+    })();historyPending.set(period,promise);
+    try{return await promise;}finally{historyPending.delete(period);}
+   }
    async function showHistory(period){
     selectedPeriod=period;
     const request=++chartRequest;
@@ -547,20 +560,17 @@ async function loadPortfolio(){
     if(!chart){chart=document.createElement('section');chart.className='price-history market-chart';const screen=card.querySelector('.exchange-detail');if(screen)screen.querySelector('.exchange-market').after(chart);else card.append(chart);}
     chart.replaceChildren();
     const controls=document.createElement('div');controls.className='history-periods';
-    for(const [key,label] of [['1d','1H'],['7d','7H'],['30d','1B']]){
+    for(const [key,label] of [['1d','1 Hari'],['7d','7 Hari'],['30d','1 Bulan']]){
      const b=document.createElement('button');b.type='button';b.className='btn '+(key===period?'primary':'ghost');b.textContent=label;b.setAttribute('aria-pressed',String(key===period));b.onclick=()=>showHistory(key);controls.append(b);
     }
     const body=document.createElement('div');body.className='history-body';body.textContent='Memuat harga...';chart.append(controls,body);
     try{
      const cryptoMarket=a.kind==='crypto'&&['BTC','ETH','SOL'].includes(a.symbol);
      const market=cryptoMarket||(a.kind==='gold'&&a.symbol==='XAU'&&period!=='1d');
-     let result, fallback=false;
-     try{result=await api('/portfolio/assets/'+a.id+(market?'/market-history':'/history')+'?period='+period);}
-     catch(err){if(!market)throw err;result=await api('/portfolio/assets/'+a.id+'/history?period='+period);fallback=true;}
-
+     const {result,fallback}=await fetchHistory(period,market);
      if(request!==chartRequest||!chart.isConnected)return;
      body.replaceChildren();
-     const points=result.history.filter(q=>Number.isFinite(Number(q.unit_price_idr))&&Number.isFinite(Date.parse(q.observed_at)));
+     const points=Array.from(new Map(result.history.filter(q=>q&&q.unit_price_idr!=null&&Number(q.unit_price_idr)>0&&Number.isFinite(Number(q.unit_price_idr))&&Number.isFinite(Date.parse(q.observed_at))).map(q=>[Date.parse(q.observed_at),q])).values()).sort((x,y)=>Date.parse(x.observed_at)-Date.parse(y.observed_at));
      if(!points.length){body.textContent='Belum ada data harga pada periode ini.';return;}
      const prices=points.map(q=>Number(q.unit_price_idr)),lo=Math.min(...prices),hi=Math.max(...prices);
      const times=points.map(q=>Date.parse(q.observed_at)),end=Date.now(),start=end-({'1d':1,'7d':7,'30d':30}[period])*86400000;
@@ -574,10 +584,10 @@ async function loadPortfolio(){
      const dates=document.createElement('p');const opt=period==='1d'?{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'}:{timeZone:'Asia/Jakarta',day:'numeric',month:'short'};dates.textContent=new Date(start).toLocaleString('id-ID',opt)+' – '+new Date(end).toLocaleString('id-ID',opt)+' WIB';
      body.append(sourceLabel,label,svg,dates);
      if(points.length<2||times[times.length-1]-times[0]<(end-start)*0.2){const note=document.createElement('p');note.textContent='Data hanya mencakup sebagian kecil periode ini; grafik belum menunjukkan tren penuh.';body.append(note);}
-    }catch(e){if(request===chartRequest)body.textContent=e.message;}
+    }catch(e){if(request===chartRequest&&chart.isConnected){body.textContent='Riwayat harga belum tersedia. Coba ulang.';const retry=document.createElement('button');retry.type='button';retry.className='btn ghost';retry.textContent='Muat ulang grafik';retry.onclick=()=>{historyCache.delete(period);showHistory(period);};body.append(retry);}}
    }
    history.onclick=()=>{const existing=card.querySelector('.market-chart');if(existing){chartRequest++;existing.remove();return;}showHistory(selectedPeriod);};
-   card.refreshOpenHistory=()=>{if(selectedPeriod==='1d'&&card.querySelector('.market-chart'))showHistory(selectedPeriod);};
+   card.refreshOpenHistory=()=>{historyCache.delete('1d');if(selectedPeriod==='1d'&&!historyPending.has('1d')&&card.querySelector('.market-chart'))showHistory('1d');};
    const providerBox=document.createElement('section');providerBox.className='price-history';
    const pv=a.provider_value;
    const label=document.createElement('b');label.textContent='Valuasi penyedia (manual)';providerBox.append(label);
