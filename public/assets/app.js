@@ -383,7 +383,21 @@ async function removeEntity(entity,id){
 }
 function download(name,data){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);}
 
+function publicView(view){
+  const landing=$('#v6-landing'),auth=$('#v6-auth'),login=$('#v6-login'),register=$('#v6-register');
+  if(!landing||!auth||!login||!register)return;
+  const isLanding=view==='landing',isRegister=view==='register';
+  landing.classList.toggle('hidden',!isLanding);auth.classList.toggle('hidden',isLanding);
+  login.classList.toggle('hidden',isRegister);register.classList.toggle('hidden',!isRegister);
+  $('#login-password').value='';$('#login-password').type='password';
+  const toggle=document.querySelector('[data-password="login-password"]');if(toggle){toggle.textContent='Lihat';toggle.setAttribute('aria-pressed','false');}
+  $('#login-error').textContent='';
+  window.scrollTo(0,0);
+}
 window.addEventListener('DOMContentLoaded',async()=>{
+  document.querySelectorAll('[data-auth]').forEach(button=>button.addEventListener('click',()=>publicView(button.dataset.auth)));
+  document.querySelectorAll('[data-password]').forEach(button=>button.addEventListener('click',()=>{const input=document.getElementById(button.dataset.password);const reveal=input.type==='password';input.type=reveal?'text':'password';button.textContent=reveal?'Sembunyikan':'Lihat';button.setAttribute('aria-pressed',String(reveal));}));
+  $('#register-form').addEventListener('submit',e=>e.preventDefault());
   $('#month-picker').value=st.month;
   $('#guide-prev').onclick=()=>showTour(guideState.step-1);
   $('#guide-next').onclick=()=>guideState.step===tourSteps.length-1?finishTour('done'):showTour(guideState.step+1);
