@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b1220">
+  <meta name="theme-color" content="#194f40">
   <meta name="description" content="Keuangan Mandiri. Kendalikan uangmu dalam satu dashboard pribadi.">
-  <title>Keuangan Mandiri · Dashboard Pribadi</title>
+  <title>Keuangan Mandiri · Kenali uangmu</title>
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/km-touch.jpg">
   <link rel="manifest" href="/manifest.webmanifest">
@@ -16,23 +16,23 @@
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
-  <div id="auth-screen" class="auth-screen">
-    <div class="auth-brand"><img class="brand-mark km-brand-image" src="/assets/icon.svg" alt="KM" width="42" height="42"><strong>Keuangan<span>Mandiri</span></strong></div>
-    <div class="auth-card">
-      <div class="eyebrow">CATAT KEUANGAN PRIBADI</div>
-      <h1>Selamat datang kembali.</h1>
-      <p>Catat pemasukan, pengeluaran, tabungan, dan utang dalam satu tempat.</p>
-      <form id="login-form" autocomplete="on">
-        <label for="login-name">Username</label>
-        <input id="login-name" name="username" autocomplete="username" value="owner" required>
-        <label for="login-password">Password</label>
-        <input id="login-password" name="password" type="password" autocomplete="current-password" required>
-        <button class="btn primary fill" type="submit">Masuk ke dashboard <span>→</span></button>
-        <div class="form-error" id="login-error" role="alert"></div>
-      </form>
-      <div class="secure-hint">◈ Akses pribadi dengan akun terdaftar</div>
-    </div>
-    <p class="auth-foot">© 2026 Keuangan Mandiri · copyright byFx</p>
+  <div id="auth-screen" class="v6-public">
+    <header class="v6-nav"><a class="v6-brand" href="#beranda"><img src="/assets/icon.svg" width="40" height="40" alt=""><span>Keuangan<strong>Mandiri.</strong></span></a><nav aria-label="Navigasi publik"><a href="#fitur" class="v6-nav-features">Fitur</a><button type="button" class="btn ghost" data-auth="login">Masuk</button><button type="button" class="btn primary" data-auth="register">Daftar</button></nav></header>
+    <main id="v6-landing">
+      <section class="v6-hero" id="beranda"><div class="v6-hero-copy"><span class="v6-eyebrow">KEUANGAN PRIBADI, LEBIH SEDERHANA</span><h1>Kenali uangmu.<br><em>Rencanakan esok.</em></h1><p>Catat pengeluaran, atur anggaran, dan pantau tabungan dalam satu tempat. Pahami ke mana uangmu pergi tanpa spreadsheet yang rumit.</p><div class="v6-cta"><button class="btn primary" type="button" data-auth="register">Mulai sekarang <span>→</span></button><button class="btn ghost" type="button" data-auth="login">Sudah punya akun</button></div><small>V6 · Preview pengembangan. Pendaftaran publik belum dibuka.</small></div>
+      <div class="v6-demo" aria-label="Ilustrasi aplikasi dengan data contoh"><div class="v6-demo-top"><span>Ringkasan keuangan</span><span>CONTOH</span></div><div class="v6-demo-balance"><small>Total saldo rekening</small><strong>Rp 4.850.000</strong><div><span>Uang masuk<b>Rp 3.200.000</b></span><span>Uang keluar<b>Rp 1.450.000</b></span></div></div><div class="v6-demo-chart"><b>Arus kas bulanan</b><div class="v6-bars" aria-hidden="true"><i style="--h:46%"></i><i style="--h:30%"></i><i style="--h:70%"></i><i style="--h:48%"></i><i style="--h:90%"></i><i style="--h:53%"></i></div><small>Sep — Nov</small></div><div class="v6-demo-item"><span>◎</span><div><b>Target tabungan</b><small>Dana darurat</small></div><strong>65%</strong></div></div></section>
+      <section id="fitur" class="v6-features"><span class="v6-eyebrow">SATU TEMPAT UNTUK UANGMU</span><h2>Lebih paham, lebih teratur.</h2><div class="v6-feature-grid"><article><span>⇄</span><h3>Catat transaksi</h3><p>Lihat pemasukan dan pengeluaran dari berbagai rekening.</p></article><article><span>▤</span><h3>Atur anggaran</h3><p>Tentukan batas pengeluaran dan lihat sisa anggaran.</p></article><article><span>◎</span><h3>Capai tujuan</h3><p>Catat target tabungan dan pantau perkembangannya.</p></article><article><span>◇</span><h3>Kenali kekayaanmu</h3><p>Lihat ringkasan aset, saldo rekening, dan kewajiban yang tercatat.</p></article></div></section>
+      <section class="v6-bottom-cta"><h2>Mulai dengan satu catatan.</h2><p>Langkah kecil untuk lebih memahami keuangan sehari-hari.</p><button class="btn primary" type="button" data-auth="register">Daftar akun →</button></section>
+    </main>
+    <main id="v6-auth" class="v6-auth hidden">
+      <div class="v6-auth-card"><button class="v6-back" type="button" data-auth="landing">← Kembali ke beranda</button>
+      <section id="v6-login"><span class="v6-eyebrow">SELAMAT DATANG</span><h1>Masuk ke akunmu.</h1><p>Kelola catatan keuangan dalam satu tempat.</p>
+        <form id="login-form" autocomplete="on"><label for="login-name">Username</label><input id="login-name" name="username" autocomplete="username" placeholder="Username akun preview" required><label for="login-password">Kata sandi</label><div class="v6-password"><input id="login-password" name="password" type="password" autocomplete="current-password" required><button type="button" data-password="login-password" aria-pressed="false">Lihat</button></div><button class="btn primary fill" type="submit">Masuk →</button><div class="form-error" id="login-error" role="alert"></div></form><p class="v6-auth-note">Login preview saat ini menggunakan akun owner yang sudah ada.</p><p class="v6-switch">Belum punya akun? <button type="button" data-auth="register">Daftar</button></p></section>
+      <section id="v6-register" class="hidden"><span class="v6-eyebrow">MULAI PERJALANANMU</span><h1>Buat akun baru.</h1><p>Siapkan ruang keuangan pribadimu.</p><div class="v6-notice" role="status">Preview formulir. Registrasi belum aktif dan data tidak dikirim ke server.</div><form id="register-form"><label for="register-name">Nama lengkap</label><input id="register-name" autocomplete="off" disabled placeholder="Nama lengkap"><label for="register-email">Email</label><input id="register-email" type="email" autocomplete="off" disabled placeholder="nama@email.com"><label for="register-password">Kata sandi</label><input id="register-password" type="password" autocomplete="off" disabled placeholder="Minimal 12 karakter"><label for="register-confirm">Ulangi kata sandi</label><input id="register-confirm" type="password" autocomplete="off" disabled><button type="submit" class="btn primary fill" disabled>Daftar · belum aktif</button></form><p class="v6-switch">Sudah punya akun? <button type="button" data-auth="login">Masuk</button></p></section>
+      <div class="v6-social"><span>Metode masuk berikutnya</span><div><button class="btn ghost" type="button" disabled>Google</button><button class="btn ghost" type="button" disabled>Apple</button></div><small>Belum terhubung</small></div></div>
+      <aside class="v6-auth-aside"><span class="v6-eyebrow">KEUANGAN MANDIRI</span><h2>Uangmu.<br>Tujuanmu.<br>Catatanmu.</h2><p>Lebih mudah memahami kebiasaan keuangan, satu transaksi dalam satu waktu.</p></aside>
+    </main>
+    <footer class="v6-footer"><span>© 2026 Keuangan Mandiri</span><span>V6 · Development preview</span></footer>
   </div>
 
   <div id="workspace" class="workspace hidden">
