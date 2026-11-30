@@ -424,3 +424,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 @media(min-width:1000px){.workspace .experience-home{grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr)}.workspace .experience-home .home-balance{grid-column:1/-1}}
 @media(max-width:780px){.v6-hero{padding:40px 18px;gap:30px}.v6-demo{transform:none}.v6-feature-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.v6-feature-grid article,.v6-feature-grid article:nth-child(2){grid-column:span 1;min-height:150px}.v6-feature-grid article:first-child{grid-column:1/-1;min-height:135px}.v6-feature-grid article:last-child{grid-column:1/-1}.v6-nav .btn{min-height:44px}.v6-hero h1{font-size:clamp(42px,10vw,68px)}}
 @media(prefers-reduced-motion:reduce){.v6-public *,.workspace .home-shortcuts button{animation:none!important;transition:none!important}.v6-demo{transform:none}.v6-public .btn:hover,.v6-feature-grid article:hover{transform:none}}
+
+.v6-demo-controls{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-bottom:15px}
+.v6-demo-controls>span{font-size:10px;color:#c2d6c6;margin-right:auto}
+.v6-demo-controls button{background:#ffffff0e;border:1px solid #ffffff15;color:#e0ebdf;border-radius:100px;padding:7px 10px;font-size:11px;min-height:36px}
+.v6-demo-controls button[aria-pressed="true"]{background:#c6ef80;color:#102d24;border-color:#c6ef80;font-weight:700}
+.v6-bars i{transition:height .4s cubic-bezier(.2,.8,.2,1)}
+@media(prefers-reduced-motion:reduce){.v6-bars i{transition:none}}
