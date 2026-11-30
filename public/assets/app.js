@@ -24,7 +24,7 @@ async function api(path, options={}) {
   return data;
 }
 function toast(message) { const t=$('#toast'); t.textContent=message;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),3700); }
-function showAuth(){ closeTour();guideVisible=false;guideState={status:'new',step:0,hidden:false};valuationBasis='global';loadGeneration++;loadedMonth=null;st.csrf='';st.data=null;$('#mobile-drawer').classList.add('hidden');$('#auth-screen').classList.remove('hidden');$('#workspace').classList.add('hidden'); }
+function showAuth(){ lastAnimatedBalance=null; document.getElementById('km-command')?.close(); closeTour();guideVisible=false;guideState={status:'new',step:0,hidden:false};valuationBasis='global';loadGeneration++;loadedMonth=null;st.csrf='';st.data=null;$('#mobile-drawer').classList.add('hidden');$('#auth-screen').classList.remove('hidden');$('#workspace').classList.add('hidden'); }
 function showWork(){ $('#auth-screen').classList.add('hidden');$('#workspace').classList.remove('hidden');$('#side-username').textContent=st.user; }
 async function enter(){
   showWork(); $('#month-picker').value=st.month;
@@ -70,6 +70,7 @@ function render(){
   $('#breadcrumb-label').textContent=navNames[st.section];
   const pages={dashboard:dashboard,transactions:transactions,accounts:accounts,categories:categories,budgets:budgets,goals:goals,debts:debts,recurring:recurring,reports:reports,portfolio:portfolioPage,planner:plannerPage,wealth:wealthPage,settings:settings};
   $('#content').innerHTML=pages[st.section]();
+  if(st.section==='dashboard') animateBalance();
   if(sectionHelp[st.section])$('#content').querySelector('.page-header')?.insertAdjacentHTML('afterend',contextualHelp(st.section));
   if(st.section==='portfolio') loadPortfolio();
   if(st.section==='dashboard'){void loadDashboardPortfolio();void loadDashboardWealth();}
@@ -398,6 +399,8 @@ window.addEventListener('DOMContentLoaded',async()=>{
   document.querySelectorAll('[data-auth]').forEach(button=>button.addEventListener('click',()=>publicView(button.dataset.auth)));
   document.querySelectorAll('[data-password]').forEach(button=>button.addEventListener('click',()=>{const input=document.getElementById(button.dataset.password);const reveal=input.type==='password';input.type=reveal?'text':'password';button.textContent=reveal?'Sembunyikan':'Lihat';button.setAttribute('aria-pressed',String(reveal));}));
   $('#register-form').addEventListener('submit',e=>e.preventDefault());
+  initExperience();
+
   const demo=$('.v6-demo');
   if(demo){
     const controls=document.createElement('div');controls.className='v6-demo-controls';
@@ -976,4 +979,62 @@ async function loadPortfolio(){
    });
   }
  }catch(e){if(panel.isConnected)panel.textContent=e.message;}
+}
+
+/* V6.2 experience controls: no financial data stored in browser preferences. */
+let lastAnimatedBalance=null;
+function animateBalance(){
+ const el=$('.home-balance h2'), value=Number(d().summary.balance);
+ if(!el||!Number.isSafeInteger(value))return;
+ const previous=lastAnimatedBalance;lastAnimatedBalance=value;
+ if(previous===value||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ const from=previous===null?0:previous,start=performance.now();
+ el.setAttribute('aria-label',fmt(value));
+ function frame(now){
+  if(!el.isConnected)return;
+  const t=Math.min(1,(now-start)/450);
+  el.textContent=fmt(Math.round(from+(value-from)*(1-Math.pow(1-t,3))));
+  if(t<1)requestAnimationFrame(frame);else el.removeAttribute('aria-label');
+ }
+ requestAnimationFrame(frame);
+}
+function initExperience(){
+ const root=document.documentElement,media=matchMedia('(prefers-color-scheme: dark)');
+ let pref='system';try{pref=localStorage.getItem('km-theme')||'system';}catch(_){}
+ if(!['system','light','dark'].includes(pref))pref='system';
+ const buttons=[];
+ function apply(){
+  const dark=pref==='dark'||(pref==='system'&&media.matches);
+  root.dataset.kmTheme=dark?'dark':'light';
+  buttons.forEach(b=>{b.textContent=dark?'☀':'☾';b.setAttribute('aria-label',dark?'Gunakan tema terang':'Gunakan tema gelap');});
+ }
+ for(const host of [$('.v6-nav nav'),$('.topbar-actions')]){
+  if(!host)continue;
+  const b=document.createElement('button');b.type='button';b.className='km-tool km-theme';b.onclick=()=>{pref=root.dataset.kmTheme==='dark'?'light':'dark';try{localStorage.setItem('km-theme',pref);}catch(_){}apply();};host.prepend(b);buttons.push(b);
+ }
+ media.addEventListener?.('change',apply);apply();
+ const dialog=document.createElement('dialog');dialog.id='km-command';dialog.className='km-command';dialog.setAttribute('aria-labelledby','km-command-title');
+ dialog.innerHTML='<div class="km-command-head"><h2 id="km-command-title">Cari menu</h2><button type="button" class="km-tool" aria-label="Tutup pencarian">×</button></div><input type="search" aria-label="Cari fitur" placeholder="Cari transaksi, rekening, anggaran…" autocomplete="off"><div class="km-command-results"></div><small>↑ ↓ Pilih · Enter Buka · Esc Tutup</small>';
+ document.body.append(dialog);
+ const search=dialog.querySelector('input'),results=dialog.querySelector('.km-command-results');let selected=0;
+ const entries=Object.entries(navNames);
+ function paint(){
+  const q=search.value.trim().toLowerCase();const matches=entries.filter(([key,name])=>(key+' '+name).toLowerCase().includes(q));
+  results.replaceChildren();selected=0;
+  for(const [key,name] of matches){const b=document.createElement('button');b.type='button';b.textContent=name;b.addEventListener('click',()=>{dialog.close();if(!st.csrf||!st.data)return;const nav=document.querySelector('#sidebar-nav [data-section="'+key+'"]')||document.querySelector('.sidebar [data-section="'+key+'"]');nav?.click();});results.append(b);}
+  if(!matches.length)results.textContent='Tidak ada menu yang cocok.';
+  mark();
+ }
+ function mark(){Array.from(results.querySelectorAll('button')).forEach((b,i)=>b.classList.toggle('km-selected',i===selected));}
+ function open(){if(!st.csrf||!st.data||$('#workspace').classList.contains('hidden')||document.querySelector('dialog[open]'))return;search.value='';paint();dialog.showModal();search.focus();}
+ search.addEventListener('input',paint);search.addEventListener('keydown',e=>{const items=results.querySelectorAll('button');if(!items.length)return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();selected=(selected+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;mark();items[selected].scrollIntoView({block:'nearest'});}else if(e.key==='Enter'){e.preventDefault();items[selected].click();}});
+ dialog.querySelector('.km-command-head button').onclick=()=>dialog.close();
+ dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();}});
+ const trigger=document.createElement('button');trigger.type='button';trigger.className='km-tool';trigger.textContent='⌕';trigger.setAttribute('aria-label','Cari menu (Ctrl atau Cmd K)');trigger.onclick=open;$('.topbar-actions').prepend(trigger);
+ document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&st.csrf&&!$('#workspace').classList.contains('hidden')){e.preventDefault();open();}});
+ const modal=$('#modal');const handle=document.createElement('button');handle.type='button';handle.className='km-sheet-handle';handle.setAttribute('aria-label','Tutup formulir');handle.onclick=()=>$('#modal-close').click();modal.prepend(handle);
+ let startY=null;
+ handle.addEventListener('pointerdown',e=>{if(e.pointerType==='touch')startY=e.clientY;});
+ handle.addEventListener('pointerup',e=>{if(startY!==null&&e.clientY-startY>45)$('#modal-close').click();startY=null;});
+ handle.addEventListener('pointercancel',()=>{startY=null;});
 }
