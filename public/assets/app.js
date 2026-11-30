@@ -398,6 +398,22 @@ window.addEventListener('DOMContentLoaded',async()=>{
   document.querySelectorAll('[data-auth]').forEach(button=>button.addEventListener('click',()=>publicView(button.dataset.auth)));
   document.querySelectorAll('[data-password]').forEach(button=>button.addEventListener('click',()=>{const input=document.getElementById(button.dataset.password);const reveal=input.type==='password';input.type=reveal?'text':'password';button.textContent=reveal?'Sembunyikan':'Lihat';button.setAttribute('aria-pressed',String(reveal));}));
   $('#register-form').addEventListener('submit',e=>e.preventDefault());
+  const demo=$('.v6-demo');
+  if(demo){
+    const controls=document.createElement('div');controls.className='v6-demo-controls';
+    const label=document.createElement('span');label.textContent='Periode contoh';controls.append(label);
+    const periods={'7 hari':[34,67,43,76,58,90],'30 hari':[46,30,70,48,90,53],'90 hari':[27,45,55,49,73,94]};
+    Object.entries(periods).forEach(([name,values])=>{
+      const button=document.createElement('button');button.type='button';button.textContent=name;button.setAttribute('aria-pressed',String(name==='30 hari'));
+      button.addEventListener('click',()=>{
+        controls.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+        demo.querySelectorAll('.v6-bars i').forEach((bar,i)=>bar.style.setProperty('--h',values[i]+'%'));
+        demo.querySelector('.v6-demo-chart small').textContent='Data ilustrasi · '+name;
+      });controls.append(button);
+    });
+    demo.querySelector('.v6-demo-chart').prepend(controls);
+  }
+
   $('#month-picker').value=st.month;
   $('#guide-prev').onclick=()=>showTour(guideState.step-1);
   $('#guide-next').onclick=()=>guideState.step===tourSteps.length-1?finishTour('done'):showTour(guideState.step+1);
