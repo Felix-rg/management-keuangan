@@ -478,3 +478,41 @@ html[data-km-theme="dark"] .v6-auth-card input{background:#102018;color:#e7efe5;
 html[data-km-theme="dark"] .v6-notice{background:#263c2d;color:#dcecc8}
 html[data-km-theme="dark"] .v6-hero:before{background:radial-gradient(ellipse at 78% 38%,#6b95432b,transparent 56%)}
 @media(prefers-reduced-motion:reduce){.modal[open],.drawer-card,.km-command{animation:none!important}}
+
+/* V6.2.1 layout regression fixes */
+.workspace .main-shell,.workspace .content,.workspace .panel,.workspace .home-dashboard{min-width:0}
+.workspace .table-wrap{max-width:100%;overflow-x:auto}
+.workspace .home-balance h2{overflow-wrap:anywhere}
+.km-tool:focus-visible,.km-command button:focus-visible,.km-command input:focus-visible{outline:2px solid #759b60;outline-offset:2px}
+html[data-km-theme="dark"] .workspace :is(.portfolio-tabs,.drawer-group-items button,.home-shortcuts button span,.home-hint,.progress-track,.summary-strip){background:#263c2d;border-color:#43594b;color:#e7efe5}
+html[data-km-theme="dark"] .workspace #portfolio-panel .portfolio-tabs{background:#263c2d}
+html[data-km-theme="dark"] .workspace :is(th,td){border-color:#34463b}
+html[data-km-theme="dark"] .workspace th{background:#263c2d;color:#c3d3c4}
+html[data-km-theme="dark"] .workspace :is(.positive,.income,.text-green){color:#a8dc93}
+html[data-km-theme="dark"] .workspace :is(.negative,.expense,.text-red){color:#ff9d9d}
+html[data-km-theme="dark"] .workspace .home-tx-icon{background:#263c2d}
+html[data-km-theme="dark"] :is(.modal,.guide-dialog) .btn.ghost{background:#263c2d;color:#e7efe5;border-color:#43594b}
+html[data-km-theme="dark"] .form-error{color:#ff9d9d}
+html[data-km-theme="dark"] .v6-password button{color:#c6ef80}
+@media(max-width:680px){
+ .workspace .content{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+ .workspace .footer{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+ .workspace .topbar-actions{flex-shrink:0;gap:4px}
+ .workspace .pill-date{min-width:0;padding-inline:5px}
+ .workspace .pill-date input{width:104px;min-width:0;font-size:12px}
+ .workspace .mobile-nav{height:62px}
+ .workspace .topbar .breadcrumb{font-size:12px}
+ .modal[open]{max-height:calc(100dvh - 16px);overflow:hidden}
+ .modal .dialog-top{padding:12px 18px}
+ .modal #modal-form{max-height:calc(100dvh - 125px - env(safe-area-inset-bottom));overflow-y:auto}
+ .modal .dialog-actions{position:sticky;bottom:0;background:white;padding-bottom:12px;z-index:1}
+ html[data-km-theme="dark"] .modal .dialog-actions{background:#192b22}
+ .v6-nav .v6-brand{min-width:0;gap:6px}
+ .v6-nav nav{flex-shrink:0}
+}
+@media(max-width:360px){
+ .v6-nav{padding-inline:10px}.v6-nav .v6-brand img{width:28px;height:28px}
+ .v6-nav .btn{padding-inline:7px}.v6-nav .km-tool{width:30px}
+ .workspace .topbar{padding-inline:8px}
+ .workspace .topbar-actions .km-tool{width:32px}
+}
