@@ -109,3 +109,14 @@ class GuidePreference(Base):
     tutorial_status: Mapped[str] = mapped_column(String(16), default='new')
     tutorial_step: Mapped[int] = mapped_column(Integer, default=0)
     checklist_hidden: Mapped[bool] = mapped_column(Boolean, default=False)
+
+# V6 identity foundation. Not used for authentication until tenant isolation is verified.
+class User(Base):
+    __tablename__ = 'users'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True, nullable=False)
+    display_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    password_hash: Mapped[str | None] = mapped_column(String(512))
+    active: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
