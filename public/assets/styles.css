@@ -370,3 +370,57 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .v6-auth-aside{background:#194f40;color:white;border-radius:24px;padding:40px;display:flex;flex-direction:column;justify-content:center;min-height:420px}.v6-auth-aside .v6-eyebrow{color:#c4e1d3}.v6-auth-aside h2{font-size:clamp(34px,4vw,50px);letter-spacing:-1.8px;line-height:1.13;margin:24px 0}.v6-auth-aside p{color:#c4e1d3;line-height:1.65}
 @media(max-width:780px){.v6-nav{padding:18px 16px}.v6-nav-features{display:none}.v6-nav nav{gap:6px}.v6-nav .btn{padding:9px 12px;font-size:12px}.v6-brand{font-size:14px}.v6-brand img{width:34px;height:34px}.v6-hero{grid-template-columns:minmax(0,1fr);padding:40px 18px;gap:32px}.v6-hero h1{letter-spacing:-2px}.v6-hero-copy>p{font-size:15px}.v6-features{padding:30px 18px}.v6-feature-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.v6-feature-grid article{padding:16px}.v6-bottom-cta{margin:16px 18px 32px;padding:25px 16px}.v6-footer{padding:20px 18px;flex-wrap:wrap}.v6-auth{grid-template-columns:minmax(0,1fr);padding:0 16px;margin:16px auto 32px}.v6-auth-card{padding:23px 19px}.v6-auth-aside{display:none}}
 @media(max-width:360px){.v6-brand{font-size:12px}.v6-nav .btn{padding:8px}.v6-hero h1{font-size:38px}.v6-demo{padding:13px}.v6-demo-balance{padding:14px}}
+
+/* V6.1 Editorial Finance — responsive visual layer */
+.v6-public{background:#f5f5ed;color:#102d24;overflow:hidden}
+.v6-nav{position:relative;z-index:2;padding-block:22px}
+.v6-public .btn.primary{background:#c6ef80;color:#102d24;border-color:#c6ef80;font-weight:750}
+.v6-public .btn.ghost{border-color:#c7d3c7;color:#102d24}
+.v6-public .btn:not(:disabled):hover{transform:translateY(-2px)}
+.v6-public .btn:focus-visible,.v6-public a:focus-visible,.workspace button:focus-visible{outline:3px solid #548259;outline-offset:3px}
+.v6-hero{position:relative;isolation:isolate;max-width:1220px;margin:0 auto;padding:clamp(44px,7vw,100px) 36px;gap:clamp(28px,6vw,90px)}
+.v6-hero:before{content:"";position:absolute;z-index:-1;inset:0 -15%;background:radial-gradient(ellipse at 78% 38%,#c6ef8066,transparent 56%);pointer-events:none}
+.v6-hero h1{font-size:clamp(44px,7vw,86px);font-weight:780;letter-spacing:-.065em;line-height:.99}
+.v6-hero h1 em{color:#376b46}
+.v6-eyebrow{letter-spacing:.13em;color:#526a53}
+.v6-demo{background:#102d24;color:#f5f5ed;border:0;border-radius:30px;box-shadow:0 30px 65px #102d2426;transform:rotate(-1.5deg);transition:transform .4s cubic-bezier(.2,.8,.2,1);position:relative}
+.v6-demo:hover,.v6-demo:focus-within{transform:rotate(0)}
+.v6-demo-top span:last-child,.v6-demo-chart small{color:#c2d6c6}
+.v6-demo-balance{background:#c6ef80;color:#102d24;border-radius:23px}
+.v6-demo-balance small,.v6-demo-balance span,.v6-demo-balance b{color:#173e2c}
+.v6-demo-balance span{background:#102d240c}
+.v6-bars{border-color:#ffffff25}.v6-bars i{background:#c6ef80;transform-origin:bottom;animation:km-rise .7s both}.v6-bars i:nth-child(even){background:#567962}
+.v6-bars i:nth-child(2n){animation-delay:90ms}
+.v6-demo-item{background:#ffffff0e;color:#f5f5ed}.v6-demo-item small,.v6-demo-item>span{color:#b6d2be}
+.v6-feature-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:14px}
+.v6-feature-grid article{grid-column:span 3;min-height:180px;background:#fff;border:1px solid #102d240b;transition:transform .22s,box-shadow .22s}
+.v6-feature-grid article:first-child{grid-column:span 4;background:#102d24;color:#f5f5ed}
+.v6-feature-grid article:nth-child(2){grid-column:span 2;background:#dcecc8}
+.v6-feature-grid article:first-child p{color:#c2d6c6}
+.v6-feature-grid article:hover{transform:translateY(-4px);box-shadow:0 12px 26px #102d2410}
+.v6-feature-grid h3{font-size:clamp(18px,2vw,24px);letter-spacing:-.03em}
+.v6-feature-grid p{max-width:360px}
+.v6-bottom-cta{background:#102d24;color:#f5f5ed;padding:clamp(28px,5vw,64px)}
+.v6-bottom-cta p{color:#c2d6c6}
+.v6-auth-card{border:0;box-shadow:0 20px 60px #102d240d}
+.v6-auth-aside{background:radial-gradient(ellipse at 90% 90%,#48784a 0,transparent 55%),#102d24}
+.v6-auth-aside h2{color:#c6ef80}
+.v6-auth-card h1{letter-spacing:-.055em;font-size:clamp(30px,4vw,44px)}
+.v6-auth-card input{background:#f5f5ed;border-color:#dae0d5}
+.v6-hero-copy,.v6-demo,.v6-auth-card,.v6-auth-aside{animation:km-enter .55s cubic-bezier(.2,.8,.2,1) both}
+.v6-demo,.v6-auth-aside{animation-delay:.08s}
+@keyframes km-enter{from{opacity:0;translate:0 14px}to{opacity:1;translate:0 0}}
+@keyframes km-rise{from{transform:scaleY(.05)}to{transform:scaleY(1)}}
+.workspace{--bg:#f5f5ed;--ink:#102d24;--muted:#64766a;--line:#e0e5da;--green:#23734f;--nav:#102d24;background:var(--bg)}
+.workspace .sidebar{background:#102d24}.workspace .nav-item.active{background:#c6ef80;color:#102d24}
+.workspace .nav-item.active .nav-icon{color:#102d24}
+.workspace .btn.primary{background:#20543b;border-color:#20543b}
+.workspace .experience-home .home-balance{background:radial-gradient(ellipse at 100% 0%,#3e6a43,transparent 62%),#102d24;border-radius:28px}
+.workspace .home-balance h2{color:#c6ef80}
+.workspace .home-welcome h1{letter-spacing:-.055em;font-size:clamp(27px,4vw,44px)}
+.workspace .home-shortcuts button span{background:#dcecc8;color:#102d24}
+.workspace .experience-home .panel{border:1px solid #102d2409;box-shadow:0 4px 14px #102d2405}
+.workspace .home-hint{background:#e5edda}
+@media(min-width:1000px){.workspace .experience-home{grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr)}.workspace .experience-home .home-balance{grid-column:1/-1}}
+@media(max-width:780px){.v6-hero{padding:40px 18px;gap:30px}.v6-demo{transform:none}.v6-feature-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.v6-feature-grid article,.v6-feature-grid article:nth-child(2){grid-column:span 1;min-height:150px}.v6-feature-grid article:first-child{grid-column:1/-1;min-height:135px}.v6-feature-grid article:last-child{grid-column:1/-1}.v6-nav .btn{min-height:44px}.v6-hero h1{font-size:clamp(42px,10vw,68px)}}
+@media(prefers-reduced-motion:reduce){.v6-public *,.workspace .home-shortcuts button{animation:none!important;transition:none!important}.v6-demo{transform:none}.v6-public .btn:hover,.v6-feature-grid article:hover{transform:none}}
