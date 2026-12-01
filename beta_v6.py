@@ -209,3 +209,72 @@ def transactions(request: Request):
         u=identity(c,request)
         rows=c.execute(text("SELECT id,account_id,amount,kind,note,created_at FROM km_beta.transactions WHERE user_id=:uid ORDER BY created_at DESC LIMIT 200"),{"uid":u["id"]}).mappings().all()
         return {"transactions":[dict(r) for r in rows]}
+
+
+def money(value, minimum=0):
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= 10**13:
+        raise HTTPException(400, "Nominal rupiah tidak valid.")
+    return value
+
+def clean_name(value, limit):
+    if not isinstance(value, str) or not 1 <= len(value.strip()) <= limit:
+        raise HTTPException(400, "Nama tidak valid.")
+    return value.strip()
+
+def account_uuid(value):
+    try:
+        return str(uuid.UUID(str(value)))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(400, "ID rekening tidak valid.")
+
+@router.post("/accounts", status_code=201)
+def create_account(request: Request, body: dict):
+    enabled()
+    origin_guard(request)
+    name = clean_name(body.get("name"), 90)
+    balance = money(body.get("opening_balance", 0))
+    ident = str(uuid.uuid4())
+    try:
+        with engine().begin() as c:
+            u = identity(c, request)
+            c.execute(text("INSERT INTO km_beta.accounts(user_id,id,name,opening_balance) VALUES (:uid,:id,:name,:balance)"),
+                      {"uid":u["id"],"id":ident,"name":name,"balance":balance})
+    except IntegrityError:
+        raise HTTPException(409, "Rekening tidak dapat dibuat.")
+    return {"id":ident,"name":name,"opening_balance":balance}
+
+@router.post("/transactions", status_code=201)
+def create_transaction(request: Request, body: dict):
+    enabled()
+    origin_guard(request)
+    account_id = account_uuid(body.get("account_id"))
+    amount = money(body.get("amount"), 1)
+    kind = body.get("kind")
+    note = body.get("note", "")
+    if kind not in ("income", "expense") or not isinstance(note, str) or len(note)>240:
+        raise HTTPException(400, "Transaksi tidak valid.")
+    # Client-generated UUID is an idempotency key, scoped by authenticated owner.
+    ident = account_uuid(body.get("request_id"))
+    with engine().begin() as c:
+        u = identity(c, request)
+        params = {"uid":u["id"],"id":ident,"account":account_id,"amount":amount,"kind":kind,"note":note.strip()}
+        exists = c.execute(text("SELECT id FROM km_beta.accounts WHERE user_id=:uid AND id=:account"),params).scalar_one_or_none()
+        if exists is None:
+            raise HTTPException(404, "Rekening tidak ditemukan.")
+        c.execute(text("""INSERT INTO km_beta.transactions(user_id,id,account_id,amount,kind,note)
+            VALUES (:uid,:id,:account,:amount,:kind,:note) ON CONFLICT (user_id,id) DO NOTHING"""),params)
+        row = c.execute(text("SELECT account_id,amount,kind,note FROM km_beta.transactions WHERE user_id=:uid AND id=:id"),params).mappings().one()
+        if (str(row["account_id"]),row["amount"],row["kind"],row["note"]) != (account_id,amount,kind,note.strip()):
+            raise HTTPException(409, "ID permintaan sudah digunakan.")
+    return {"id":ident,"ok":True}
+
+@router.get("/summary")
+def summary(request: Request):
+    enabled()
+    with engine().begin() as c:
+        u = identity(c, request)
+        uid = {"uid":u["id"]}
+        opening = c.execute(text("SELECT coalesce(sum(opening_balance),0) FROM km_beta.accounts WHERE user_id=:uid"),uid).scalar_one()
+        totals = dict(c.execute(text("SELECT kind,sum(amount) FROM km_beta.transactions WHERE user_id=:uid GROUP BY kind"),uid).all())
+        income, expense = int(totals.get("income",0)), int(totals.get("expense",0))
+        return {"balance":int(opening)+income-expense,"income":income,"expense":expense}
