@@ -9,19 +9,14 @@ from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from beta_v6 import engine, enabled, origin_guard, digest, throttle
-from auth_v6 import verify_password
+from beta_v6 import engine, enabled, origin_guard, digest, throttle, settings
+from auth_v6 import verify_password, hash_password
 
 router = APIRouter(prefix="/api/v6/admin")
 COOKIE = "km_v6_admin"
 
 def config():
     enabled()
-    username = os.getenv("KM_V6_ADMIN_USERNAME", "").strip()
-    password = os.getenv("KM_V6_ADMIN_PASSWORD_HASH", "")
-    if not username or not password:
-        raise HTTPException(503, "Admin beta belum dikonfigurasi.")
-    return username, password
 
 def setup(c):
     c.execute(text("SELECT pg_advisory_xact_lock(70431064)"))
@@ -33,29 +28,33 @@ def setup(c):
         action varchar(40) NOT NULL, target_id uuid, created_at timestamptz NOT NULL DEFAULT now())"""))
 
 def require_admin(c, request):
-    username, _ = config()
+    config()
     token = request.cookies.get(COOKIE, "")
     if not token or len(token) > 128:
         raise HTTPException(401, "Silakan masuk sebagai admin.")
     setup(c)
-    actor = c.execute(text("""SELECT actor FROM km_beta.admin_sessions
-        WHERE token_hash=:token AND expires_at>now() AND actor=:actor"""),
-        {"token":digest(token),"actor":username}).scalar_one_or_none()
+    actor = c.execute(text("""SELECT s.actor FROM km_beta.admin_sessions s JOIN km_beta.admin_users u ON u.username=s.actor
+        WHERE s.token_hash=:token AND s.expires_at>now() AND u.active"""),
+        {"token":digest(token)}).scalar_one_or_none()
     if not actor:
         raise HTTPException(401, "Sesi admin tidak valid.")
     return actor
 
 @router.post("/login")
 def login(request: Request, body: dict):
-    username, password = config()
+    config()
     origin_guard(request)
     throttle(request, "admin-login")
     name = body.get("username", "")
-    if not isinstance(name,str) or len(name)>254 or not hmac.compare_digest(name.encode(),username.encode()) or not verify_password(body.get("password"),password):
-        raise HTTPException(401, "Kredensial admin tidak valid.")
+    if not isinstance(name,str) or not 1<=len(name)<=254:
+        raise HTTPException(401,"Kredensial admin tidak valid.")
     token = secrets.token_urlsafe(32)
     with engine().begin() as c:
         setup(c)
+        password = c.execute(text("SELECT password_hash FROM km_beta.admin_users WHERE username=:name AND active"),{"name":name}).scalar_one_or_none()
+        if not password or not verify_password(body.get("password"),password):
+            raise HTTPException(401,"Kredensial admin tidak valid.")
+        username=name
         c.execute(text("DELETE FROM km_beta.admin_sessions WHERE expires_at<=now()"))
         c.execute(text("INSERT INTO km_beta.admin_sessions VALUES (:token,:actor,:expiry)"),
             {"token":digest(token),"actor":username,"expiry":datetime.now(timezone.utc)+timedelta(hours=2)})
@@ -117,3 +116,63 @@ def audit(request: Request):
         require_admin(c,request)
         rows=c.execute(text("SELECT actor,action,target_id,created_at FROM km_beta.admin_audit ORDER BY id DESC LIMIT 100")).mappings().all()
         return {"events":[dict(r) for r in rows]}
+
+@router.post("/bootstrap",status_code=201)
+def bootstrap(request: Request, body: dict):
+    config()
+    origin_guard(request)
+    throttle(request,"admin-bootstrap")
+    # First administrator requires existing owner credentials; no public claim.
+    from app import config as owner_config, verify_password as owner_verify
+    owner_config()
+    username=os.getenv("APP_USERNAME","owner")
+    supplied=body.get("owner_username","")
+    old_password=body.get("owner_password","")
+    if not isinstance(supplied,str) or not isinstance(old_password,str) or len(old_password)>256 or not hmac.compare_digest(supplied.encode(),username.encode()) or not owner_verify(old_password):
+        raise HTTPException(401,"Kredensial owner tidak valid.")
+    name=body.get("username")
+    if not isinstance(name,str) or not 1<=len(name.strip())<=254:
+        raise HTTPException(400,"Username admin tidak valid.")
+    try:
+        pw=hash_password(body.get("password"))
+    except ValueError as exc:
+        raise HTTPException(400,str(exc))
+    with engine().begin() as c:
+        setup(c)
+        if c.execute(text("SELECT count(*) FROM km_beta.admin_users")).scalar_one():
+            raise HTTPException(409,"Admin pertama sudah tersedia.")
+        c.execute(text("INSERT INTO km_beta.admin_users(username,password_hash) VALUES (:name,:pw)"),{"name":name.strip(),"pw":pw})
+        c.execute(text("INSERT INTO km_beta.admin_audit(actor,action) VALUES (:name,'bootstrap')"),{"name":name.strip()})
+    return {"ok":True}
+
+@router.get("/settings")
+def get_settings(request: Request):
+    config()
+    with engine().begin() as c:
+        require_admin(c,request)
+        return settings(c)
+
+@router.patch("/settings")
+def update_settings(request: Request, body: dict):
+    config()
+    origin_guard(request)
+    mode=body.get("registration_mode")
+    maintenance=body.get("maintenance")
+    if mode not in ("closed","invite") or type(maintenance) is not bool:
+        raise HTTPException(400,"Pengaturan tidak valid. Registrasi publik belum tersedia.")
+    with engine().begin() as c:
+        actor=require_admin(c,request)
+        c.execute(text("UPDATE km_beta.platform_settings SET registration_mode=:mode,maintenance=:maintenance WHERE id=1"),{"mode":mode,"maintenance":maintenance})
+        c.execute(text("INSERT INTO km_beta.admin_audit(actor,action) VALUES (:actor,'settings_update')"),{"actor":actor})
+    return {"ok":True}
+
+@router.post("/invites",status_code=201)
+def create_invite(request: Request):
+    config()
+    origin_guard(request)
+    code=secrets.token_urlsafe(32)
+    with engine().begin() as c:
+        actor=require_admin(c,request)
+        c.execute(text("INSERT INTO km_beta.invite_codes(code_hash,expires_at) VALUES (:code,now()+interval '24 hours')"),{"code":digest(code)})
+        c.execute(text("INSERT INTO km_beta.admin_audit(actor,action) VALUES (:actor,'invite_create')"),{"actor":actor})
+    return {"code":code,"expires_in_hours":24}
