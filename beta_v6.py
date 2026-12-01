@@ -44,15 +44,17 @@ DDL = (
     "CREATE INDEX IF NOT EXISTS km_beta_tx_owner_date ON km_beta.transactions(user_id,created_at DESC)",
     "CREATE TABLE IF NOT EXISTS km_beta.attempts (fingerprint char(64) NOT NULL, created_at timestamptz NOT NULL DEFAULT now())",
     "CREATE INDEX IF NOT EXISTS km_beta_attempts_idx ON km_beta.attempts(fingerprint,created_at)",
+    """CREATE TABLE IF NOT EXISTS km_beta.platform_settings (id integer PRIMARY KEY CHECK(id=1), registration_mode text NOT NULL DEFAULT 'closed' CHECK(registration_mode IN ('closed','invite')), maintenance boolean NOT NULL DEFAULT false)""",
+    "INSERT INTO km_beta.platform_settings(id) VALUES (1) ON CONFLICT DO NOTHING",
+    """CREATE TABLE IF NOT EXISTS km_beta.invite_codes (code_hash char(64) PRIMARY KEY, expires_at timestamptz NOT NULL, used_at timestamptz)""",
+    """CREATE TABLE IF NOT EXISTS km_beta.admin_users (username varchar(254) PRIMARY KEY, password_hash text NOT NULL, active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now())""",
 )
 
 def unavailable():
     raise HTTPException(503, "Multi-user beta belum diaktifkan.")
 
 def enabled():
-    if os.getenv("KM_V6_BETA") != "1" or os.getenv("VERCEL_ENV") == "production":
-        unavailable()
-    if len(os.getenv("KM_V6_INVITE_SECRET", "")) < 32:
+    if os.getenv("VERCEL_ENV") == "production" or not os.getenv("DATABASE_URL_V6"):
         unavailable()
 
 @lru_cache(maxsize=1)
@@ -107,6 +109,8 @@ def identity(c, request):
     token = request.cookies.get(COOKIE, "")
     if not token or len(token) > 128:
         raise HTTPException(401, "Silakan login.")
+    if settings(c)["maintenance"]:
+        raise HTTPException(503,"Sedang dalam pemeliharaan.")
     user = c.execute(text("""SELECT u.id,u.email,u.display_name FROM km_beta.sessions s
         JOIN km_beta.users u ON u.id=s.user_id WHERE s.token_hash=:token
         AND s.expires_at>now() AND u.active"""), {"token":digest(token)}).mappings().first()
@@ -117,7 +121,7 @@ def identity(c, request):
 
 def throttle(request, action):
     addr = request.client.host if request.client else "unknown"
-    fingerprint = hmac.new(os.environ["KM_V6_INVITE_SECRET"].encode(), (action+":"+addr).encode(), hashlib.sha256).hexdigest()
+    fingerprint = digest(action+":"+addr)
     with engine().begin() as c:
         c.execute(text("SELECT pg_advisory_xact_lock(hashtext(:fp))"), {"fp":fingerprint})
         c.execute(text("DELETE FROM km_beta.attempts WHERE created_at < now()-interval '1 hour'"))
@@ -126,10 +130,17 @@ def throttle(request, action):
             raise HTTPException(429, "Terlalu banyak percobaan.")
         c.execute(text("INSERT INTO km_beta.attempts(fingerprint) VALUES (:fp)"), {"fp":fingerprint})
 
+def settings(c, lock=False):
+    return dict(c.execute(text("SELECT registration_mode,maintenance FROM km_beta.platform_settings WHERE id=1"+(" FOR UPDATE" if lock else ""))).mappings().one())
+
 @router.get("/status")
 def status():
-    return {"beta":os.getenv("KM_V6_BETA")=="1" and os.getenv("VERCEL_ENV")!="production" and len(os.getenv("KM_V6_INVITE_SECRET",""))>=32,
-            "public_registration":False,"workspace":"isolated-beta"}
+    try:
+        with engine().begin() as c:
+            policy=settings(c)
+        return {"beta":not policy["maintenance"],"registration_mode":policy["registration_mode"] if not policy["maintenance"] else "closed","public_registration":False,"workspace":"isolated-beta"}
+    except Exception:
+        return {"beta":False,"registration_mode":"closed","public_registration":False,"workspace":"isolated-beta"}
 
 @router.post("/auth/register",status_code=201)
 def register(request: Request, body: dict):
@@ -137,7 +148,7 @@ def register(request: Request, body: dict):
     origin_guard(request)
     throttle(request,"register")
     invite = body.get("invite","")
-    if not isinstance(invite,str) or not hmac.compare_digest(invite.encode(),os.environ["KM_V6_INVITE_SECRET"].encode()):
+    if not isinstance(invite,str) or not 32 <= len(invite) <= 256:
         raise HTTPException(403,"Undangan tidak valid.")
     try:
         email=normalize_email(body.get("email"))
@@ -151,6 +162,12 @@ def register(request: Request, body: dict):
     uid=str(uuid.uuid4())
     try:
         with engine().begin() as c:
+            policy=settings(c,lock=True)
+            if policy["maintenance"] or policy["registration_mode"]!="invite":
+                raise HTTPException(403,"Registrasi ditutup.")
+            consumed=c.execute(text("UPDATE km_beta.invite_codes SET used_at=now() WHERE code_hash=:code AND used_at IS NULL AND expires_at>now() RETURNING code_hash"),{"code":digest(invite)}).scalar_one_or_none()
+            if consumed is None:
+                raise HTTPException(403,"Undangan tidak valid atau kedaluwarsa.")
             c.execute(text("INSERT INTO km_beta.users(id,email,display_name,password_hash) VALUES (:id,:email,:name,:pw)"), {"id":uid,"email":email,"name":name,"pw":password_hash})
             scope(c,uid)
             c.execute(text("INSERT INTO km_beta.accounts(user_id,id,name) VALUES (:uid,:id,'Tunai')"), {"uid":uid,"id":str(uuid.uuid4())})
@@ -168,6 +185,8 @@ def login(request: Request, body: dict):
     except ValueError:
         raise HTTPException(401,"Email atau password salah.")
     with engine().begin() as c:
+        if settings(c)["maintenance"]:
+            raise HTTPException(503,"Sedang dalam pemeliharaan.")
         u=c.execute(text("SELECT id,display_name,password_hash,active FROM km_beta.users WHERE email=:email"),{"email":email}).mappings().first()
         if not u or not u["active"] or not verify_password(body.get("password"),u["password_hash"]):
             raise HTTPException(401,"Email atau password salah.")
