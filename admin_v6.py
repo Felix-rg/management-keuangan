@@ -19,13 +19,9 @@ def config():
     enabled()
 
 def setup(c):
+    # Schema already created by the migration owner. Runtime has DML only.
     c.execute(text("SELECT pg_advisory_xact_lock(70431064)"))
-    c.execute(text("""CREATE TABLE IF NOT EXISTS km_beta.admin_sessions (
-        token_hash char(64) PRIMARY KEY, actor varchar(254) NOT NULL,
-        expires_at timestamptz NOT NULL)"""))
-    c.execute(text("""CREATE TABLE IF NOT EXISTS km_beta.admin_audit (
-        id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, actor varchar(254) NOT NULL,
-        action varchar(40) NOT NULL, target_id uuid, created_at timestamptz NOT NULL DEFAULT now())"""))
+    c.execute(text("SELECT 1 FROM km_beta.admin_users LIMIT 1"))
 
 def require_admin(c, request):
     config()
