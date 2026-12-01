@@ -1041,7 +1041,7 @@ function initExperience(){
 }
 
 /* V6 beta UI: separate session and workspace; no fallback to owner endpoints. */
-let betaEnabled=false, betaGeneration=0;
+let betaEnabled=false, betaRegistration=false, betaGeneration=0;
 async function betaApi(path,method='GET',body){
  const response=await fetch('/api/v6'+path,{method,credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
  let data;try{data=await response.json();}catch(_){throw new Error('Respons beta tidak valid.');}
@@ -1060,14 +1060,14 @@ function initBeta(){
  const mode=$('#login-mode');mode.addEventListener('change',()=>{ $('#login-name').value='';$('#login-password').value='';betaMode();});
  betaMode();
  $('#register-form').addEventListener('submit',async e=>{
-  e.preventDefault();if(!betaEnabled)return;
+  e.preventDefault();if(!betaRegistration)return;
   const form=e.currentTarget,button=form.querySelector('button[type="submit"]'),error=$('#register-error');
   if(button.disabled)return;error.textContent='';
   const password=$('#register-password').value,email=$('#register-email').value;
   if(password!==$('#register-confirm').value){error.textContent='Kata sandi tidak cocok.';return;}
   button.disabled=true;
   try{await betaApi('/auth/register','POST',{email,display_name:$('#register-name').value,password,invite:$('#register-invite').value});form.reset();mode.value='beta';betaMode();publicView('login');$('#login-name').value=email;$('#login-error').textContent='Akun dibuat. Silakan masuk.';}
-  catch(err){error.textContent=err.message;}finally{button.disabled=!betaEnabled;}
+  catch(err){error.textContent=err.message;}finally{button.disabled=!betaRegistration;}
  });
  $('#beta-refresh').onclick=()=>loadBeta();
  $('#beta-account-form').addEventListener('submit',async e=>{
@@ -1089,11 +1089,11 @@ function initBeta(){
  $('#beta-logout').onclick=async()=>{const b=$('#beta-logout');b.disabled=true;try{await betaApi('/auth/logout','POST',{});leaveBeta();}catch(err){if(err.status===401)leaveBeta();else $('#beta-error').textContent=err.message;}finally{b.disabled=false;}};
 }
 async function restoreBeta(){
- try{const status=await betaApi('/status');betaEnabled=status.beta===true;}catch(_){betaEnabled=false;}
- $('#beta-status').textContent=betaEnabled?'Beta undangan tersedia.':'Beta belum diaktifkan. Owner lama tetap tersedia.';
- $('#register-status').textContent=betaEnabled?'Pendaftaran terbatas untuk penguji dengan kode undangan.':'Pendaftaran beta belum diaktifkan.';
- $('#register-form').querySelectorAll('input,button').forEach(el=>el.disabled=!betaEnabled);
- $('#register-form button[type="submit"]').textContent=betaEnabled?'Daftar akun beta →':'Daftar · belum aktif';
+ try{const status=await betaApi('/status');betaEnabled=status.beta===true;betaRegistration=betaEnabled&&status.registration_mode==='invite';}catch(_){betaEnabled=false;betaRegistration=false;}
+ $('#beta-status').textContent=betaEnabled?'Login beta tersedia.':'Beta tidak tersedia. Owner lama tetap tersedia.';
+ $('#register-status').textContent=betaRegistration?'Pendaftaran terbatas untuk penguji dengan kode undangan.':'Pendaftaran beta ditutup oleh admin.';
+ $('#register-form').querySelectorAll('input,button').forEach(el=>el.disabled=!betaRegistration);
+ $('#register-form button[type="submit"]').textContent=betaRegistration?'Daftar akun beta →':'Daftar · belum aktif';
  betaMode();
  if(!betaEnabled)return false;
  try{const user=await betaApi('/auth/me');await enterBeta(user);return true;}catch(_){return false;}
