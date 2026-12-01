@@ -226,7 +226,7 @@ def accounts(request: Request):
     enabled()
     with engine().begin() as c:
         u=identity(c,request)
-        rows=c.execute(text("SELECT id,name,opening_balance FROM km_beta.accounts WHERE user_id=:uid ORDER BY name"),{"uid":u["id"]}).mappings().all()
+        rows=c.execute(text("SELECT id,name,opening_balance,kind,archived FROM km_beta.accounts WHERE user_id=:uid ORDER BY name"),{"uid":u["id"]}).mappings().all()
         return {"accounts":[dict(r) for r in rows]}
 
 @router.get("/transactions")
@@ -234,7 +234,7 @@ def transactions(request: Request):
     enabled()
     with engine().begin() as c:
         u=identity(c,request)
-        rows=c.execute(text("SELECT id,account_id,amount,kind,note,created_at FROM km_beta.transactions WHERE user_id=:uid ORDER BY created_at DESC LIMIT 200"),{"uid":u["id"]}).mappings().all()
+        rows=c.execute(text("SELECT id,account_id,to_account_id,amount,kind,note,created_at,tx_date,category_name FROM km_beta.transactions WHERE user_id=:uid ORDER BY coalesce(tx_date,created_at::date) DESC,created_at DESC LIMIT 200"),{"uid":u["id"]}).mappings().all()
         return {"transactions":[dict(r) for r in rows]}
 
 
@@ -285,7 +285,7 @@ def create_transaction(request: Request, body: dict):
     with engine().begin() as c:
         u = identity(c, request)
         params = {"uid":u["id"],"id":ident,"account":account_id,"amount":amount,"kind":kind,"note":note.strip()}
-        exists = c.execute(text("SELECT id FROM km_beta.accounts WHERE user_id=:uid AND id=:account"),params).scalar_one_or_none()
+        exists = c.execute(text("SELECT id FROM km_beta.accounts WHERE user_id=:uid AND id=:account AND NOT archived"),params).scalar_one_or_none()
         if exists is None:
             raise HTTPException(404, "Rekening tidak ditemukan.")
         c.execute(text("""INSERT INTO km_beta.transactions(user_id,id,account_id,amount,kind,note)
