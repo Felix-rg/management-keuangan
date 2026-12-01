@@ -31,6 +31,9 @@ except ImportError:
 
 APP_NAME = 'Keuangan Mandiri'
 app = FastAPI(title=APP_NAME, docs_url=None, redoc_url=None, openapi_url=None)
+from beta_v6 import router as beta_v6_router
+app.include_router(beta_v6_router)
+
 STATIC = Path(__file__).resolve().parent / 'public'
 # Di Vercel, public/ dipublikasikan melalui CDN dan sering tidak ikut masuk
 # ke bundle Python Function. Mount hanya untuk pengembangan lokal.
