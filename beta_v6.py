@@ -4,6 +4,7 @@ Closed by default; invite-only testing, not public registration.
 """
 import os
 import hmac
+import re
 import hashlib
 import secrets
 import uuid
@@ -156,7 +157,15 @@ def register(request: Request, body: dict):
     origin_guard(request)
     throttle(request,"register")
     invite = body.get("invite","")
-    if not isinstance(invite,str) or not 32 <= len(invite) <= 256:
+    if not isinstance(invite,str):
+        raise HTTPException(403,"Undangan tidak valid.")
+    invite = invite.strip()
+    # Keep previously issued long codes valid until expiry.
+    if len(invite) == 6:
+        invite = invite.upper()
+        if not re.fullmatch(r"[A-Z0-9]{6}", invite):
+            raise HTTPException(403,"Undangan tidak valid.")
+    elif not 32 <= len(invite) <= 256:
         raise HTTPException(403,"Undangan tidak valid.")
     try:
         email=normalize_email(body.get("email"))
