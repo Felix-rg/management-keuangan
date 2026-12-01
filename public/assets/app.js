@@ -1057,6 +1057,17 @@ function betaMode(){
  $('#login-form button[type="submit"]').disabled=isBeta&&!betaEnabled;
 }
 function initBeta(){
+ const importer=$('#owner-import-form');
+ importer.addEventListener('submit',async e=>{
+  e.preventDefault();const b=importer.querySelector('button[type="submit"]'),result=$('#import-result');
+  if(b.disabled)return;b.disabled=true;result.textContent='';
+  const email=$('#import-email').value;
+  try{
+   const data=await betaApi('/owner/import','POST',{owner_username:$('#import-owner').value,owner_password:$('#import-old-password').value,display_name:$('#import-name').value,email,password:$('#import-password').value});
+   importer.reset();$('#login-mode').value='beta';betaMode();$('#login-name').value=email;
+   result.textContent='Impor berhasil: '+data.accounts+' rekening, '+data.transactions+' transaksi. Saldo cocok. Silakan masuk.';
+  }catch(err){result.textContent=err.message;}finally{$('#import-old-password').value='';$('#import-password').value='';b.disabled=false;}
+ });
  const mode=$('#login-mode');mode.addEventListener('change',()=>{ $('#login-name').value='';$('#login-password').value='';betaMode();});
  betaMode();
  $('#register-form').addEventListener('submit',async e=>{
@@ -1117,11 +1128,11 @@ async function loadBeta(){
  if(generation!==betaGeneration)return;
  const accounts=a.accounts||[],tx=t.transactions||[];
  $('#beta-balance').textContent=fmt(summary.balance);$('#beta-income').textContent=fmt(summary.income);$('#beta-expense').textContent=fmt(summary.expense);
- const select=$('#beta-tx-account'),previous=select.value;select.replaceChildren();for(const account of accounts){const option=document.createElement('option');option.value=account.id;option.textContent=account.name;select.append(option);}if(accounts.some(a=>a.id===previous))select.value=previous;
- $('#beta-tx-form button[type="submit"]').disabled=accounts.length===0;
+ const select=$('#beta-tx-account'),previous=select.value;select.replaceChildren();for(const account of accounts.filter(a=>!a.archived)){const option=document.createElement('option');option.value=account.id;option.textContent=account.name;select.append(option);}if(accounts.some(a=>a.id===previous))select.value=previous;
+ $('#beta-tx-form button[type="submit"]').disabled=accounts.filter(a=>!a.archived).length===0;
  const list=(host,items,render,empty)=>{host.replaceChildren();if(!items.length){host.textContent=empty;return;}for(const x of items){const p=document.createElement('p');p.textContent=render(x);host.append(p);}};
  list($('#beta-accounts'),accounts,x=>x.name+' · '+fmt(x.opening_balance),'Belum ada rekening.');
- list($('#beta-transactions'),tx,x=>(x.kind==='income'?'Masuk':'Keluar')+' · '+fmt(x.amount)+' · '+(x.note||''),'Belum ada transaksi.');
+ list($('#beta-transactions'),tx,x=>(x.kind==='income'?'Masuk':x.kind==='transfer'?'Transfer':'Keluar')+' · '+fmt(x.amount)+' · '+(x.note||'')+(x.tx_date?' · '+x.tx_date:'')+(x.category_name?' · '+x.category_name:''),'Belum ada transaksi.');
  }catch(err){if(generation!==betaGeneration)return;if(err.status===401)leaveBeta();else $('#beta-error').textContent=err.message;}
  finally{button.disabled=false;}
 }
