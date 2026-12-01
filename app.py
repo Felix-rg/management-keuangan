@@ -35,6 +35,8 @@ from beta_v6 import router as beta_v6_router
 app.include_router(beta_v6_router)
 from admin_v6 import router as admin_v6_router
 app.include_router(admin_v6_router)
+from owner_import_v6 import router as owner_import_v6_router
+app.include_router(owner_import_v6_router)
 
 STATIC = Path(__file__).resolve().parent / 'public'
 # Di Vercel, public/ dipublikasikan melalui CDN dan sering tidak ikut masuk
