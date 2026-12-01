@@ -54,13 +54,13 @@ def unavailable():
     raise HTTPException(503, "Multi-user beta belum diaktifkan.")
 
 def enabled():
-    if os.getenv("VERCEL_ENV") == "production" or not os.getenv("DATABASE_URL_V6"):
+    if os.getenv("VERCEL_ENV") == "production" or not os.getenv("KM_V6_DATABASE_URL"):
         unavailable()
 
 @lru_cache(maxsize=1)
 def engine():
     enabled()
-    url = make_url(os.environ["DATABASE_URL_V6"])
+    url = make_url(os.environ["KM_V6_DATABASE_URL"])
     if url.drivername not in ("postgres", "postgresql", "postgresql+psycopg"):
         unavailable()
     legacy = os.getenv("DATABASE_URL")
@@ -78,14 +78,15 @@ def engine():
             bypass = c.execute(text("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user")).scalar_one()
             if bypass:
                 raise HTTPException(503, "Role database V6 memiliki BYPASSRLS atau SUPERUSER. Gunakan role PostgreSQL tanpa kedua hak tersebut.")
-            for statement in DDL:
-                c.execute(text(statement))
-            for table in ("accounts", "transactions"):
-                c.execute(text(f"ALTER TABLE km_beta.{table} ENABLE ROW LEVEL SECURITY"))
-                c.execute(text(f"ALTER TABLE km_beta.{table} FORCE ROW LEVEL SECURITY"))
-                c.execute(text(f"DROP POLICY IF EXISTS tenant_scope ON km_beta.{table}"))
-                predicate = "user_id = nullif(current_setting('km.user_id', true), '')::uuid"
-                c.execute(text(f"CREATE POLICY tenant_scope ON km_beta.{table} USING ({predicate}) WITH CHECK ({predicate})"))
+            # Schema is provisioned by the migration owner, never by runtime.
+            count = c.execute(text("""SELECT count(*) FROM pg_class c
+                JOIN pg_namespace n ON n.oid=c.relnamespace
+                WHERE n.nspname='km_beta' AND c.relname IN ('accounts','transactions')
+                AND c.relrowsecurity AND c.relforcerowsecurity
+                AND c.relowner <> (SELECT oid FROM pg_roles WHERE rolname=current_user)""")).scalar_one()
+            if count != 2:
+                raise HTTPException(503,"Proteksi RLS V6 belum tersedia.")
+            c.execute(text("SELECT id FROM km_beta.platform_settings WHERE id=1")).scalar_one()
     except HTTPException:
         e.dispose()
         raise
@@ -93,7 +94,7 @@ def engine():
         e.dispose()
         import logging
         logging.getLogger(__name__).error("V6 schema initialization failed: %s; SQLSTATE=%s", type(exc).__name__, getattr(getattr(exc, "orig", None), "sqlstate", None))
-        raise HTTPException(503, "Inisialisasi PostgreSQL V6 gagal. Periksa izin CREATE schema dan koneksi database.") from None
+        raise HTTPException(503, "Koneksi PostgreSQL V6 atau schema yang telah diprovisikan belum tersedia.") from None
     return e
 
 def digest(value):
