@@ -166,9 +166,15 @@ def update_settings(request: Request, body: dict):
 def create_invite(request: Request):
     config()
     origin_guard(request)
-    code=secrets.token_urlsafe(32)
+    alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     with engine().begin() as c:
         actor=require_admin(c,request)
-        c.execute(text("INSERT INTO km_beta.invite_codes(code_hash,expires_at) VALUES (:code,now()+interval '24 hours')"),{"code":digest(code)})
+        for _ in range(20):
+            code="".join(secrets.choice(alphabet) for _ in range(6))
+            inserted=c.execute(text("INSERT INTO km_beta.invite_codes(code_hash,expires_at) VALUES (:code,now()+interval '24 hours') ON CONFLICT (code_hash) DO NOTHING RETURNING code_hash"),{"code":digest(code)}).scalar_one_or_none()
+            if inserted is not None:
+                break
+        else:
+            raise HTTPException(503,"Gagal membuat undangan. Coba lagi.")
         c.execute(text("INSERT INTO km_beta.admin_audit(actor,action) VALUES (:actor,'invite_create')"),{"actor":actor})
     return {"code":code,"expires_in_hours":24}
