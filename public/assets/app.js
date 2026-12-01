@@ -1057,13 +1057,14 @@ function betaMode(){
  $('#login-form button[type="submit"]').disabled=isBeta&&!betaEnabled;
 }
 function betaTab(tab){
- const names={home:'Beranda',transactions:'Transaksi',accounts:'Rekening',reports:'Laporan'};
+ const names={home:'Beranda',transactions:'Transaksi',accounts:'Rekening',reports:'Laporan',planning:'Rencana & kekayaan'};
  if(!Object.hasOwn(names,tab))return;
  document.querySelectorAll('[data-beta-panel]').forEach(el=>el.classList.toggle('hidden',el.dataset.betaPanel!==tab));
  document.querySelectorAll('[data-beta-tab]').forEach(el=>{el.classList.toggle('active',el.dataset.betaTab===tab);if(el.closest('nav'))el.setAttribute('aria-current',el.dataset.betaTab===tab?'page':'false');});
- $('#beta-tab-label').textContent=names[tab];window.scrollTo(0,0);
+ $('#beta-tab-label').textContent=names[tab];window.scrollTo(0,0);if(tab==='planning')loadBetaPlanning();
 }
 function initBeta(){
+ initBetaPlanning();
  document.querySelectorAll('[data-beta-tab]').forEach(el=>el.addEventListener('click',()=>betaTab(el.dataset.betaTab)));
  $('#beta-theme').onclick=()=>{const dark=document.documentElement.dataset.kmTheme!=='dark';document.documentElement.dataset.kmTheme=dark?'dark':'light';try{localStorage.setItem('km-theme',dark?'dark':'light');}catch(_){}};
  $('#beta-prev').onclick=()=>{betaOffset=Math.max(0,betaOffset-50);loadBeta();};
@@ -1133,6 +1134,7 @@ async function enterBeta(user){
  st.csrf='';st.data=null;loadGeneration++;$('#content').replaceChildren();$('#workspace').classList.add('hidden');$('#auth-screen').classList.add('hidden');$('#beta-workspace').classList.remove('hidden');betaOffset=0;betaTab('home');$('#beta-profile').textContent=user.display_name+' · '+user.email;window.scrollTo(0,0);await loadBeta();
 }
 function leaveBeta(){
+ clearBetaPlanning();
  betaGeneration++;betaOffset=0;for(const id of ['beta-home-accounts','beta-recent','beta-chart','beta-report'])$('#'+id).replaceChildren();$('#beta-tx-destination').replaceChildren();$('#beta-workspace').dispatchEvent(new Event('beta:leave'));$('#beta-income').textContent='—';$('#beta-expense').textContent='—';$('#beta-workspace').classList.add('hidden');$('#beta-profile').textContent='';$('#beta-balance').textContent='—';$('#beta-accounts').replaceChildren();$('#beta-transactions').replaceChildren();$('#beta-error').textContent='';$('#auth-screen').classList.remove('hidden');$('#login-mode').value='beta';betaMode();publicView('login');
 }
 async function loadBeta(){
@@ -1155,4 +1157,40 @@ async function loadBeta(){
  for(const m of months){const group=document.createElement('div');group.className='beta-chart-group';const bars=document.createElement('div');bars.className='beta-chart-bars';for(const k of ['income','expense']){const meter=document.createElement('meter');meter.min=0;meter.max=max;meter.value=m[k];meter.className=k;meter.setAttribute('aria-label',m.label+' '+k+' '+fmt(m[k]));bars.append(meter);}const label=document.createElement('small');label.textContent=m.label;group.append(bars,label);chart.append(group);row(report,m.month,'Masuk '+fmt(m.income)+' · Keluar '+fmt(m.expense),m.income-m.expense);}
  }catch(err){if(generation!==betaGeneration)return;if(err.status===401)leaveBeta();else $('#beta-error').textContent=err.message;}
  finally{if(generation===betaGeneration)button.disabled=false;}
+}
+
+let planGeneration=0;
+const planTables=['budgets','goals','assets','debts'];
+function resetPlan(form){form.reset();delete form.dataset.editId;delete form.dataset.requestId;delete form.dataset.requestBody;form.querySelector('[data-plan-cancel]').classList.add('hidden');const month=form.elements.namedItem('month');if(month)month.value=initialMonth();}
+function clearBetaPlanning(){planGeneration++;for(const t of planTables)$('#beta-'+t).replaceChildren();$('#beta-net-worth').textContent='—';$('#beta-wealth-detail').replaceChildren();$('#beta-plan-error').textContent='';document.querySelectorAll('[data-plan-form]').forEach(resetPlan);}
+function initBetaPlanning(){
+ document.querySelectorAll('[data-plan-form]').forEach(form=>{
+ resetPlan(form);
+ form.querySelector('[data-plan-cancel]').onclick=()=>resetPlan(form);
+ form.addEventListener('submit',async e=>{
+ e.preventDefault();const b=form.querySelector('button[type="submit"]');if(b.disabled)return;
+ const generation=planGeneration,table=form.dataset.planForm,body=Object.fromEntries(new FormData(form));
+ for(const k of ['amount','target','saved','cost','value','paid'])if(k in body)body[k]=Number(body[k]);
+ const fingerprint=JSON.stringify(body);if(form.dataset.requestBody!==fingerprint){form.dataset.requestId=crypto.randomUUID();form.dataset.requestBody=fingerprint;}
+ const edit=form.dataset.editId;b.disabled=true;$('#beta-plan-error').textContent='';
+ try{await betaApi('/planning/'+table+(edit?'/'+encodeURIComponent(edit):''),edit?'PUT':'POST',{...body,request_id:form.dataset.requestId});if(generation===planGeneration){resetPlan(form);await loadBetaPlanning();}}
+ catch(err){if(generation===planGeneration){if(err.status===401)leaveBeta();else $('#beta-plan-error').textContent=err.message;}}finally{b.disabled=false;}
+ });
+ });
+}
+async function loadBetaPlanning(){
+ const generation=++planGeneration;$('#beta-plan-error').textContent='';
+ try{const d=await betaApi('/planning');if(generation!==planGeneration||$('#beta-workspace').classList.contains('hidden'))return;
+ $('#beta-net-worth').textContent=fmt(d.wealth.net);
+ $('#beta-wealth-detail').textContent='Rekening '+fmt(d.wealth.liquid)+' · Aset '+fmt(d.wealth.assets)+' · Piutang dikurangi utang '+fmt(d.wealth.debt_net);
+ for(const t of planTables){const host=$('#beta-'+t);host.replaceChildren();const rows=d[t]||[];if(!rows.length)host.textContent='Belum ada data.';
+ for(const r of rows){const item=document.createElement('div'),info=document.createElement('div'),title=document.createElement('b'),desc=document.createElement('small'),edit=document.createElement('button');item.className='beta-row';edit.type='button';edit.className='btn ghost sm';edit.textContent='Edit';
+ if(t==='budgets'){title.textContent=r.category+' · '+r.month;desc.textContent=fmt(r.spent)+' / '+fmt(r.amount)+' · Sisa '+fmt(Number(r.amount)-Number(r.spent));}
+ if(t==='goals'){title.textContent=r.name;desc.textContent=fmt(r.saved)+' / '+fmt(r.target)+' · '+Math.round(Number(r.saved)*100/Number(r.target))+'%';}
+ if(t==='assets'){title.textContent=r.name;desc.textContent=r.kind+' · Modal '+fmt(r.cost)+' · Nilai '+fmt(r.value);}
+ if(t==='debts'){title.textContent=(r.kind==='debt'?'Utang':'Piutang')+' · '+r.person;desc.textContent='Sisa '+fmt(Number(r.amount)-Number(r.paid))+(r.due_date?' · '+r.due_date:'');}
+ edit.onclick=()=>{const form=document.querySelector('[data-plan-form="'+t+'"]');resetPlan(form);for(const el of form.elements){if(el.name&&r[el.name]!=null)el.value=String(r[el.name]);}form.dataset.editId=r.id;form.querySelector('[data-plan-cancel]').classList.remove('hidden');form.closest('details').open=true;form.scrollIntoView({block:'start',behavior:'smooth'});};
+ info.append(title,desc);item.append(info,edit);host.append(item);}
+ }
+ }catch(err){if(generation!==planGeneration)return;if(err.status===401)leaveBeta();else $('#beta-plan-error').textContent=err.message;}
 }
