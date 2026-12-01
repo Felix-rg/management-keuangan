@@ -9,7 +9,7 @@ import hashlib
 import secrets
 import uuid
 from functools import lru_cache
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone, timedelta, date
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine, text
@@ -235,16 +235,18 @@ def accounts(request: Request):
     enabled()
     with engine().begin() as c:
         u=identity(c,request)
-        rows=c.execute(text("SELECT id,name,opening_balance,kind,archived FROM km_beta.accounts WHERE user_id=:uid ORDER BY name"),{"uid":u["id"]}).mappings().all()
+        rows=c.execute(text("SELECT a.id,a.name,a.opening_balance,a.kind,a.archived,             a.opening_balance+coalesce((SELECT sum(CASE WHEN t.kind='income' THEN t.amount ELSE -t.amount END) FROM km_beta.transactions t WHERE t.user_id=a.user_id AND t.account_id=a.id),0)+coalesce((SELECT sum(t.amount) FROM km_beta.transactions t WHERE t.user_id=a.user_id AND t.to_account_id=a.id AND t.kind='transfer'),0) AS balance FROM km_beta.accounts a WHERE a.user_id=:uid ORDER BY a.name"),{"uid":u["id"]}).mappings().all()
         return {"accounts":[dict(r) for r in rows]}
 
 @router.get("/transactions")
-def transactions(request: Request):
+def transactions(request: Request, offset: int=0, limit: int=50):
+    if offset<0 or not 1<=limit<=200:
+        raise HTTPException(400,"Pagination tidak valid.")
     enabled()
     with engine().begin() as c:
         u=identity(c,request)
-        rows=c.execute(text("SELECT id,account_id,to_account_id,amount,kind,note,created_at,tx_date,category_name FROM km_beta.transactions WHERE user_id=:uid ORDER BY coalesce(tx_date,created_at::date) DESC,created_at DESC LIMIT 200"),{"uid":u["id"]}).mappings().all()
-        return {"transactions":[dict(r) for r in rows]}
+        rows=c.execute(text("SELECT id,account_id,to_account_id,amount,kind,note,created_at,tx_date,category_name FROM km_beta.transactions WHERE user_id=:uid ORDER BY coalesce(tx_date,created_at::date) DESC,created_at DESC,id DESC LIMIT :limit OFFSET :offset"),{"uid":u["id"],"limit":limit,"offset":offset}).mappings().all()
+        return {"transactions":[dict(r) for r in rows],"offset":offset,"limit":limit,"has_more":len(rows)==limit}
 
 
 def money(value, minimum=0):
@@ -287,20 +289,35 @@ def create_transaction(request: Request, body: dict):
     amount = money(body.get("amount"), 1)
     kind = body.get("kind")
     note = body.get("note", "")
-    if kind not in ("income", "expense") or not isinstance(note, str) or len(note)>240:
+    if kind not in ("income", "expense", "transfer") or not isinstance(note, str) or len(note)>240:
         raise HTTPException(400, "Transaksi tidak valid.")
+    destination=account_uuid(body.get("to_account_id")) if kind=="transfer" else None
+    if destination==account_id:
+        raise HTTPException(400,"Rekening tujuan harus berbeda.")
+    from zoneinfo import ZoneInfo
+    try:
+        tx_date=date.fromisoformat(body.get("tx_date") or datetime.now(ZoneInfo("Asia/Jakarta")).date().isoformat())
+    except (TypeError,ValueError):
+        raise HTTPException(400,"Tanggal transaksi tidak valid.")
+    category=body.get("category_name") or None
+    if category is not None:
+        category=clean_name(category,70)
+    if kind=="transfer":
+        category=None
     # Client-generated UUID is an idempotency key, scoped by authenticated owner.
     ident = account_uuid(body.get("request_id"))
     with engine().begin() as c:
         u = identity(c, request)
-        params = {"uid":u["id"],"id":ident,"account":account_id,"amount":amount,"kind":kind,"note":note.strip()}
+        params = {"uid":u["id"],"id":ident,"account":account_id,"amount":amount,"kind":kind,"note":note.strip(),"destination":destination,"tx_date":tx_date,"category":category}
         exists = c.execute(text("SELECT id FROM km_beta.accounts WHERE user_id=:uid AND id=:account AND NOT archived"),params).scalar_one_or_none()
         if exists is None:
             raise HTTPException(404, "Rekening tidak ditemukan.")
-        c.execute(text("""INSERT INTO km_beta.transactions(user_id,id,account_id,amount,kind,note)
-            VALUES (:uid,:id,:account,:amount,:kind,:note) ON CONFLICT (user_id,id) DO NOTHING"""),params)
-        row = c.execute(text("SELECT account_id,amount,kind,note FROM km_beta.transactions WHERE user_id=:uid AND id=:id"),params).mappings().one()
-        if (str(row["account_id"]),row["amount"],row["kind"],row["note"]) != (account_id,amount,kind,note.strip()):
+        if destination and c.execute(text("SELECT id FROM km_beta.accounts WHERE user_id=:uid AND id=:destination AND NOT archived"),params).scalar_one_or_none() is None:
+            raise HTTPException(404,"Rekening tujuan tidak ditemukan.")
+        c.execute(text("""INSERT INTO km_beta.transactions(user_id,id,account_id,to_account_id,amount,kind,note,tx_date,category_name)
+            VALUES (:uid,:id,:account,:destination,:amount,:kind,:note,:tx_date,:category) ON CONFLICT (user_id,id) DO NOTHING"""),params)
+        row = c.execute(text("SELECT account_id,to_account_id,amount,kind,note,tx_date,category_name FROM km_beta.transactions WHERE user_id=:uid AND id=:id"),params).mappings().one()
+        if (str(row["account_id"]),str(row["to_account_id"]) if row["to_account_id"] else None,row["amount"],row["kind"],row["note"],row["tx_date"],row["category_name"]) != (account_id,destination,amount,kind,note.strip(),tx_date,category):
             raise HTTPException(409, "ID permintaan sudah digunakan.")
     return {"id":ident,"ok":True}
 
@@ -314,3 +331,19 @@ def summary(request: Request):
         totals = dict(c.execute(text("SELECT kind,sum(amount) FROM km_beta.transactions WHERE user_id=:uid GROUP BY kind"),uid).all())
         income, expense = int(totals.get("income",0)), int(totals.get("expense",0))
         return {"balance":int(opening)+income-expense,"income":income,"expense":expense}
+
+@router.get("/cashflow")
+def cashflow(request: Request):
+    enabled()
+    with engine().begin() as c:
+        u=identity(c,request)
+        rows=c.execute(text("""SELECT to_char(date_trunc('month',coalesce(tx_date,(created_at AT TIME ZONE 'Asia/Jakarta')::date)),'YYYY-MM') AS month,
+            coalesce(sum(amount) FILTER (WHERE kind='income'),0) AS income,
+            coalesce(sum(amount) FILTER (WHERE kind='expense'),0) AS expense
+            FROM km_beta.transactions WHERE user_id=:uid
+            AND coalesce(tx_date,(created_at AT TIME ZONE 'Asia/Jakarta')::date)>=
+            (date_trunc('month',now() AT TIME ZONE 'Asia/Jakarta')-interval '5 months')::date
+            AND coalesce(tx_date,(created_at AT TIME ZONE 'Asia/Jakarta')::date)<
+            (date_trunc('month',now() AT TIME ZONE 'Asia/Jakarta')+interval '1 month')::date
+            GROUP BY 1 ORDER BY 1"""),{"uid":u["id"]}).mappings().all()
+        return {"months":[dict(r) for r in rows]}
