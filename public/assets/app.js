@@ -1041,7 +1041,7 @@ function initExperience(){
 }
 
 /* V6 beta UI: separate session and workspace; no fallback to owner endpoints. */
-let betaEnabled=false, betaRegistration=false, betaGeneration=0;
+let betaEnabled=false, betaRegistration=false, betaGeneration=0, betaOffset=0;
 async function betaApi(path,method='GET',body){
  const response=await fetch('/api/v6'+path,{method,credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
  let data;try{data=await response.json();}catch(_){throw new Error('Respons beta tidak valid.');}
@@ -1056,7 +1056,21 @@ function betaMode(){
  $('#login-error').textContent='';
  $('#login-form button[type="submit"]').disabled=isBeta&&!betaEnabled;
 }
+function betaTab(tab){
+ const names={home:'Beranda',transactions:'Transaksi',accounts:'Rekening',reports:'Laporan'};
+ if(!Object.hasOwn(names,tab))return;
+ document.querySelectorAll('[data-beta-panel]').forEach(el=>el.classList.toggle('hidden',el.dataset.betaPanel!==tab));
+ document.querySelectorAll('[data-beta-tab]').forEach(el=>{el.classList.toggle('active',el.dataset.betaTab===tab);if(el.closest('nav'))el.setAttribute('aria-current',el.dataset.betaTab===tab?'page':'false');});
+ $('#beta-tab-label').textContent=names[tab];window.scrollTo(0,0);
+}
 function initBeta(){
+ document.querySelectorAll('[data-beta-tab]').forEach(el=>el.addEventListener('click',()=>betaTab(el.dataset.betaTab)));
+ $('#beta-theme').onclick=()=>{const dark=document.documentElement.dataset.kmTheme!=='dark';document.documentElement.dataset.kmTheme=dark?'dark':'light';try{localStorage.setItem('km-theme',dark?'dark':'light');}catch(_){}};
+ $('#beta-prev').onclick=()=>{betaOffset=Math.max(0,betaOffset-50);loadBeta();};
+ $('#beta-next').onclick=()=>{betaOffset+=50;loadBeta();};
+ const syncKind=()=>{const transfer=$('#beta-tx-kind').value==='transfer';$('#beta-destination-wrap').classList.toggle('hidden',!transfer);$('#beta-tx-destination').required=transfer;$('#beta-tx-category').disabled=transfer;};
+ $('#beta-tx-kind').onchange=syncKind;$('#beta-tx-date').value=jakarta();
+ $('#beta-tx-form').addEventListener('reset',()=>queueMicrotask(()=>{$('#beta-tx-date').value=jakarta();syncKind();}));
  const importer=$('#owner-import-form');
  importer.addEventListener('submit',async e=>{
   e.preventDefault();const b=importer.querySelector('button[type="submit"]'),result=$('#import-result');
@@ -1090,7 +1104,7 @@ function initBeta(){
  let pendingTx=null;
  $('#beta-tx-form').addEventListener('submit',async e=>{
   e.preventDefault();const form=e.currentTarget,b=form.querySelector('button[type="submit"]');if(b.disabled)return;
-  const body={account_id:$('#beta-tx-account').value,kind:$('#beta-tx-kind').value,amount:Number($('#beta-tx-amount').value),note:$('#beta-tx-note').value};
+  const body={account_id:$('#beta-tx-account').value,kind:$('#beta-tx-kind').value,amount:Number($('#beta-tx-amount').value),note:$('#beta-tx-note').value,tx_date:$('#beta-tx-date').value,category_name:$('#beta-tx-category').value,to_account_id:$('#beta-tx-kind').value==='transfer'?$('#beta-tx-destination').value:null};
   const key=JSON.stringify(body);if(!pendingTx||pendingTx.key!==key)pendingTx={key,id:crypto.randomUUID()};
   b.disabled=true;$('#beta-error').textContent='';const generation=betaGeneration;
   try{await betaApi('/transactions','POST',{...body,request_id:pendingTx.id});pendingTx=null;if(generation===betaGeneration&&!$('#beta-workspace').classList.contains('hidden')){form.reset();await loadBeta();}}
@@ -1116,23 +1130,29 @@ async function betaLogin(form){
  catch(err){$('#login-error').textContent=err.message;}finally{button.disabled=!betaEnabled;}
 }
 async function enterBeta(user){
- st.csrf='';st.data=null;loadGeneration++;$('#content').replaceChildren();$('#workspace').classList.add('hidden');$('#auth-screen').classList.add('hidden');$('#beta-workspace').classList.remove('hidden');$('#beta-profile').textContent=user.display_name+' · '+user.email;window.scrollTo(0,0);await loadBeta();
+ st.csrf='';st.data=null;loadGeneration++;$('#content').replaceChildren();$('#workspace').classList.add('hidden');$('#auth-screen').classList.add('hidden');$('#beta-workspace').classList.remove('hidden');betaOffset=0;betaTab('home');$('#beta-profile').textContent=user.display_name+' · '+user.email;window.scrollTo(0,0);await loadBeta();
 }
 function leaveBeta(){
- betaGeneration++;$('#beta-workspace').dispatchEvent(new Event('beta:leave'));$('#beta-income').textContent='—';$('#beta-expense').textContent='—';$('#beta-workspace').classList.add('hidden');$('#beta-profile').textContent='';$('#beta-balance').textContent='—';$('#beta-accounts').replaceChildren();$('#beta-transactions').replaceChildren();$('#beta-error').textContent='';$('#auth-screen').classList.remove('hidden');$('#login-mode').value='beta';betaMode();publicView('login');
+ betaGeneration++;betaOffset=0;for(const id of ['beta-home-accounts','beta-recent','beta-chart','beta-report'])$('#'+id).replaceChildren();$('#beta-tx-destination').replaceChildren();$('#beta-workspace').dispatchEvent(new Event('beta:leave'));$('#beta-income').textContent='—';$('#beta-expense').textContent='—';$('#beta-workspace').classList.add('hidden');$('#beta-profile').textContent='';$('#beta-balance').textContent='—';$('#beta-accounts').replaceChildren();$('#beta-transactions').replaceChildren();$('#beta-error').textContent='';$('#auth-screen').classList.remove('hidden');$('#login-mode').value='beta';betaMode();publicView('login');
 }
 async function loadBeta(){
  const generation=++betaGeneration,button=$('#beta-refresh');button.disabled=true;$('#beta-error').textContent='';
  try{
- const [a,t,summary]=await Promise.all([betaApi('/accounts'),betaApi('/transactions'),betaApi('/summary')]);
+ const [a,t,summary,flow,recent]=await Promise.all([betaApi('/accounts'),betaApi('/transactions?limit=50&offset='+betaOffset),betaApi('/summary'),betaApi('/cashflow'),betaApi('/transactions?limit=5')]);
  if(generation!==betaGeneration)return;
- const accounts=a.accounts||[],tx=t.transactions||[];
+ const accounts=a.accounts||[],tx=t.transactions||[],active=accounts.filter(a=>!a.archived);
  $('#beta-balance').textContent=fmt(summary.balance);$('#beta-income').textContent=fmt(summary.income);$('#beta-expense').textContent=fmt(summary.expense);
- const select=$('#beta-tx-account'),previous=select.value;select.replaceChildren();for(const account of accounts.filter(a=>!a.archived)){const option=document.createElement('option');option.value=account.id;option.textContent=account.name;select.append(option);}if(accounts.some(a=>a.id===previous))select.value=previous;
- $('#beta-tx-form button[type="submit"]').disabled=accounts.filter(a=>!a.archived).length===0;
- const list=(host,items,render,empty)=>{host.replaceChildren();if(!items.length){host.textContent=empty;return;}for(const x of items){const p=document.createElement('p');p.textContent=render(x);host.append(p);}};
- list($('#beta-accounts'),accounts,x=>x.name+' · '+fmt(x.opening_balance),'Belum ada rekening.');
- list($('#beta-transactions'),tx,x=>(x.kind==='income'?'Masuk':x.kind==='transfer'?'Transfer':'Keluar')+' · '+fmt(x.amount)+' · '+(x.note||'')+(x.tx_date?' · '+x.tx_date:'')+(x.category_name?' · '+x.category_name:''),'Belum ada transaksi.');
+ for(const id of ['beta-tx-account','beta-tx-destination']){const select=$('#'+id),previous=select.value;select.replaceChildren();for(const account of active){const option=document.createElement('option');option.value=account.id;option.textContent=account.name;select.append(option);}if(active.some(a=>a.id===previous))select.value=previous;}
+ $('#beta-tx-form button[type="submit"]').disabled=active.length===0;
+ $('#beta-prev').disabled=betaOffset===0;$('#beta-next').disabled=!t.has_more;
+ const names=new Map(accounts.map(a=>[a.id,a.name]));
+ const row=(host,title,detail,amount,kind)=>{const item=document.createElement('div');item.className='beta-row';const info=document.createElement('div'),name=document.createElement('b'),desc=document.createElement('small'),value=document.createElement('strong');name.textContent=title;desc.textContent=detail;value.textContent=fmt(amount);value.className=kind==='income'?'positive':kind==='expense'?'negative':'';info.append(name,desc);item.append(info,value);host.append(item);};
+ const accountList=(id,items)=>{const host=$('#'+id);host.replaceChildren();for(const x of items)row(host,x.name,(x.kind||'cash')+(x.archived?' · Diarsipkan':''),x.balance);if(!items.length)host.textContent='Belum ada rekening.';};
+ const txList=(id,items)=>{const host=$('#'+id);host.replaceChildren();for(const x of items){const kind=x.kind==='income'?'Pemasukan':x.kind==='transfer'?'Transfer':'Pengeluaran';row(host,x.note||kind,[x.tx_date||String(x.created_at).slice(0,10),names.get(x.account_id),x.kind==='transfer'?names.get(x.to_account_id):x.category_name].filter(Boolean).join(' · '),x.amount,x.kind);}if(!items.length)host.textContent='Belum ada transaksi.';};
+ accountList('beta-accounts',accounts);accountList('beta-home-accounts',accounts.slice(0,4));txList('beta-transactions',tx);txList('beta-recent',recent.transactions||[]);
+ const months=[],current=jakarta().slice(0,7),[year,month]=current.split('-').map(Number);for(let i=5;i>=0;i--){const d=new Date(Date.UTC(year,month-1-i,1));const key=d.toISOString().slice(0,7),found=(flow.months||[]).find(x=>x.month===key);months.push({month:key,label:d.toLocaleDateString('id-ID',{month:'short',timeZone:'UTC'}),income:Number(found?.income||0),expense:Number(found?.expense||0)});}
+ const max=Math.max(1,...months.flatMap(x=>[x.income,x.expense]));const chart=$('#beta-chart'),report=$('#beta-report');chart.replaceChildren();report.replaceChildren();
+ for(const m of months){const group=document.createElement('div');group.className='beta-chart-group';const bars=document.createElement('div');bars.className='beta-chart-bars';for(const k of ['income','expense']){const meter=document.createElement('meter');meter.min=0;meter.max=max;meter.value=m[k];meter.className=k;meter.setAttribute('aria-label',m.label+' '+k+' '+fmt(m[k]));bars.append(meter);}const label=document.createElement('small');label.textContent=m.label;group.append(bars,label);chart.append(group);row(report,m.month,'Masuk '+fmt(m.income)+' · Keluar '+fmt(m.expense),m.income-m.expense);}
  }catch(err){if(generation!==betaGeneration)return;if(err.status===401)leaveBeta();else $('#beta-error').textContent=err.message;}
- finally{button.disabled=false;}
+ finally{if(generation===betaGeneration)button.disabled=false;}
 }
