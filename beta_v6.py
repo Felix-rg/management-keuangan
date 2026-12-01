@@ -77,7 +77,7 @@ def engine():
             c.execute(text("SELECT pg_advisory_xact_lock(70431063)"))
             bypass = c.execute(text("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user")).scalar_one()
             if bypass:
-                raise RuntimeError("Beta DB role must not bypass RLS")
+                raise HTTPException(503, "Role database V6 memiliki BYPASSRLS atau SUPERUSER. Gunakan role PostgreSQL tanpa kedua hak tersebut.")
             for statement in DDL:
                 c.execute(text(statement))
             for table in ("accounts", "transactions"):
@@ -86,9 +86,14 @@ def engine():
                 c.execute(text(f"DROP POLICY IF EXISTS tenant_scope ON km_beta.{table}"))
                 predicate = "user_id = nullif(current_setting('km.user_id', true), '')::uuid"
                 c.execute(text(f"CREATE POLICY tenant_scope ON km_beta.{table} USING ({predicate}) WITH CHECK ({predicate})"))
-    except Exception:
+    except HTTPException:
         e.dispose()
         raise
+    except Exception as exc:
+        e.dispose()
+        import logging
+        logging.getLogger(__name__).error("V6 schema initialization failed: %s; SQLSTATE=%s", type(exc).__name__, getattr(getattr(exc, "orig", None), "sqlstate", None))
+        raise HTTPException(503, "Inisialisasi PostgreSQL V6 gagal. Periksa izin CREATE schema dan koneksi database.") from None
     return e
 
 def digest(value):
@@ -139,8 +144,10 @@ def status():
         with engine().begin() as c:
             policy=settings(c)
         return {"beta":not policy["maintenance"],"registration_mode":policy["registration_mode"] if not policy["maintenance"] else "closed","public_registration":False,"workspace":"isolated-beta"}
+    except HTTPException as exc:
+        return JSONResponse({"beta":False,"registration_mode":"closed","public_registration":False,"detail":exc.detail},status_code=503)
     except Exception:
-        return {"beta":False,"registration_mode":"closed","public_registration":False,"workspace":"isolated-beta"}
+        return JSONResponse({"beta":False,"registration_mode":"closed","public_registration":False,"detail":"Database V6 tidak tersedia."},status_code=503)
 
 @router.post("/auth/register",status_code=201)
 def register(request: Request, body: dict):
