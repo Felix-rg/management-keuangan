@@ -398,7 +398,7 @@ function publicView(view){
 window.addEventListener('DOMContentLoaded',async()=>{
   document.querySelectorAll('[data-auth]').forEach(button=>button.addEventListener('click',()=>publicView(button.dataset.auth)));
   document.querySelectorAll('[data-password]').forEach(button=>button.addEventListener('click',()=>{const input=document.getElementById(button.dataset.password);const reveal=input.type==='password';input.type=reveal?'text':'password';button.textContent=reveal?'Sembunyikan':'Lihat';button.setAttribute('aria-pressed',String(reveal));}));
-  $('#register-form').addEventListener('submit',e=>e.preventDefault());
+  initBeta();
   try{initExperience();}catch(err){console.warn('Optional interface controls unavailable',err);}
 
   const demo=$('.v6-demo');
@@ -423,7 +423,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
   $('#guide-skip').onclick=()=>finishTour('skipped');
   $('#guide-dialog').addEventListener('cancel',e=>{e.preventDefault();finishTour('skipped');});
   $('#login-form').addEventListener('submit',async e=>{
-    e.preventDefault();const btn=e.target.querySelector('button[type="submit"]');if(btn.disabled)return;btn.disabled=true;
+    e.preventDefault();if($('#login-mode').value==='beta'){await betaLogin(e.target);return;}const btn=e.target.querySelector('button[type="submit"]');if(btn.disabled)return;btn.disabled=true;
     $('#login-error').textContent='';
     try{
       const data=await api('/auth/login',{method:'POST',body:JSON.stringify({username:$('#login-name').value,password:$('#login-password').value})});
@@ -467,6 +467,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
   $('#modal-close').addEventListener('click',modalClose);
   $('#cancel-modal').addEventListener('click',modalClose);
   $('#modal').addEventListener('close',()=>{st.modal=null;});
+  if(await restoreBeta())return;
   try { const user=await api('/auth/me');st.csrf=user.csrf;st.user=user.username;await enter(); }
   catch(e){showAuth();publicView('landing');}
 });
@@ -1037,4 +1038,72 @@ function initExperience(){
  handle.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){startY=e.clientY;handle.setPointerCapture?.(e.pointerId);}});
  handle.addEventListener('pointerup',e=>{if(startY!==null&&e.clientY-startY>45)$('#modal-close').click();startY=null;});
  handle.addEventListener('pointercancel',()=>{startY=null;});
+}
+
+/* V6 beta UI: separate session and workspace; no fallback to owner endpoints. */
+let betaEnabled=false, betaGeneration=0;
+async function betaApi(path,method='GET',body){
+ const response=await fetch('/api/v6'+path,{method,credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ let data;try{data=await response.json();}catch(_){throw new Error('Respons beta tidak valid.');}
+ if(!response.ok){const err=new Error(typeof data.detail==='string'?data.detail:'Layanan beta belum tersedia.');err.status=response.status;throw err;}
+ return data;
+}
+function betaMode(){
+ const isBeta=$('#login-mode').value==='beta';
+ $('#login-name-label').textContent=isBeta?'Email':'Username';
+ $('#login-name').type=isBeta?'email':'text';
+ $('#login-name').placeholder=isBeta?'nama@email.com':'Username owner';
+ $('#login-error').textContent='';
+ $('#login-form button[type="submit"]').disabled=isBeta&&!betaEnabled;
+}
+function initBeta(){
+ const mode=$('#login-mode');mode.addEventListener('change',()=>{ $('#login-name').value='';$('#login-password').value='';betaMode();});
+ betaMode();
+ $('#register-form').addEventListener('submit',async e=>{
+  e.preventDefault();if(!betaEnabled)return;
+  const form=e.currentTarget,button=form.querySelector('button[type="submit"]'),error=$('#register-error');
+  if(button.disabled)return;error.textContent='';
+  const password=$('#register-password').value,email=$('#register-email').value;
+  if(password!==$('#register-confirm').value){error.textContent='Kata sandi tidak cocok.';return;}
+  button.disabled=true;
+  try{await betaApi('/auth/register','POST',{email,display_name:$('#register-name').value,password,invite:$('#register-invite').value});form.reset();mode.value='beta';betaMode();publicView('login');$('#login-name').value=email;$('#login-error').textContent='Akun dibuat. Silakan masuk.';}
+  catch(err){error.textContent=err.message;}finally{button.disabled=!betaEnabled;}
+ });
+ $('#beta-refresh').onclick=()=>loadBeta();
+ $('#beta-logout').onclick=async()=>{const b=$('#beta-logout');b.disabled=true;try{await betaApi('/auth/logout','POST',{});leaveBeta();}catch(err){if(err.status===401)leaveBeta();else $('#beta-error').textContent=err.message;}finally{b.disabled=false;}};
+}
+async function restoreBeta(){
+ try{const status=await betaApi('/status');betaEnabled=status.beta===true;}catch(_){betaEnabled=false;}
+ $('#beta-status').textContent=betaEnabled?'Beta undangan tersedia.':'Beta belum diaktifkan. Owner lama tetap tersedia.';
+ $('#register-status').textContent=betaEnabled?'Pendaftaran terbatas untuk penguji dengan kode undangan.':'Pendaftaran beta belum diaktifkan.';
+ $('#register-form').querySelectorAll('input,button').forEach(el=>el.disabled=!betaEnabled);
+ $('#register-form button[type="submit"]').textContent=betaEnabled?'Daftar akun beta →':'Daftar · belum aktif';
+ betaMode();
+ if(!betaEnabled)return false;
+ try{const user=await betaApi('/auth/me');await enterBeta(user);return true;}catch(_){return false;}
+}
+async function betaLogin(form){
+ const button=form.querySelector('button[type="submit"]');if(!betaEnabled||button.disabled)return;
+ button.disabled=true;$('#login-error').textContent='';
+ try{await betaApi('/auth/login','POST',{email:$('#login-name').value,password:$('#login-password').value});const user=await betaApi('/auth/me');$('#login-password').value='';await enterBeta(user);}
+ catch(err){$('#login-error').textContent=err.message;}finally{button.disabled=!betaEnabled;}
+}
+async function enterBeta(user){
+ st.csrf='';st.data=null;loadGeneration++;$('#content').replaceChildren();$('#workspace').classList.add('hidden');$('#auth-screen').classList.add('hidden');$('#beta-workspace').classList.remove('hidden');$('#beta-profile').textContent=user.display_name+' · '+user.email;window.scrollTo(0,0);await loadBeta();
+}
+function leaveBeta(){
+ betaGeneration++;$('#beta-workspace').classList.add('hidden');$('#beta-profile').textContent='';$('#beta-balance').textContent='—';$('#beta-accounts').replaceChildren();$('#beta-transactions').replaceChildren();$('#beta-error').textContent='';$('#auth-screen').classList.remove('hidden');$('#login-mode').value='beta';betaMode();publicView('login');
+}
+async function loadBeta(){
+ const generation=++betaGeneration,button=$('#beta-refresh');button.disabled=true;$('#beta-error').textContent='';
+ try{
+ const [a,t]=await Promise.all([betaApi('/accounts'),betaApi('/transactions')]);
+ if(generation!==betaGeneration)return;
+ const accounts=a.accounts||[],tx=t.transactions||[];
+ $('#beta-balance').textContent=fmt(accounts.reduce((n,x)=>n+Number(x.opening_balance||0),0));
+ const list=(host,items,render,empty)=>{host.replaceChildren();if(!items.length){host.textContent=empty;return;}for(const x of items){const p=document.createElement('p');p.textContent=render(x);host.append(p);}};
+ list($('#beta-accounts'),accounts,x=>x.name+' · '+fmt(x.opening_balance),'Belum ada rekening.');
+ list($('#beta-transactions'),tx,x=>(x.kind==='income'?'Masuk':'Keluar')+' · '+fmt(x.amount)+' · '+(x.note||''),'Belum ada transaksi.');
+ }catch(err){if(generation!==betaGeneration)return;if(err.status===401)leaveBeta();else $('#beta-error').textContent=err.message;}
+ finally{button.disabled=false;}
 }
